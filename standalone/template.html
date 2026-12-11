@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-title" content="KinetiX">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>KinetiX VBT</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <style>
 :root{color-scheme:dark;--bg:#111;--s1:#1a1a1a;--s2:#242424;--line:#2e2e2e;--ink:#efefef;--mut:#9c9c9c;--acc:#338ced;--good:#2fbf4a;--warn:#e0a020;--crit:#eb6263;--fast:#4fb3ff}
 *{box-sizing:border-box;min-width:0}
@@ -279,6 +281,22 @@ const S = {
 if (!EXERCISES[S.prefs.exercise]) S.prefs.exercise = 'Sentadilla';
 if (!EXERCISES[S.prefs.histEx]) S.prefs.histEx = 'Sentadilla';
 if (!GOALS[S.prefs.goal]) S.prefs.goal = 'libre';
+/** Importa las series de la versión anterior de la app (misma dirección web, otra clave de almacenamiento). */
+(function migrateLegacy() {
+  if (S.sets.length || readLS('kinetixvbt.migrated', false)) return;
+  const old = readLS('kinetix.sets.v1', []);
+  if (!Array.isArray(old) || !old.length) return;
+  const EX = { 'Press banca': 'Press Banca', 'Pes mort': 'Peso Muerto' };
+  const GOAL = { forca: 'fm', potencia: 'potencia', hipertrofia: 'hip', lliure: 'libre' };
+  S.sets = old.filter((s) => s && Array.isArray(s.reps)).map((s) => Object.assign({}, s, {
+    exercise: EX[s.exercise] || s.exercise,
+    goal: GOAL[s.mode] || 'libre',
+    source: s.source === 'simulator' ? 'simulator' : 'camera'
+  }));
+  writeLS(SETS_KEY, S.sets);
+  writeLS('kinetixvbt.migrated', true);
+  setTimeout(() => toast(`Importadas ${S.sets.length} series de la versión anterior.`), 600);
+})();
 const savePrefs = () => writeLS(PREFS_KEY, S.prefs);
 const saveSets = () => writeLS(SETS_KEY, S.sets);
 
@@ -842,6 +860,10 @@ if (S.prefs.src === 'sim' || !(navigator.mediaDevices && navigator.mediaDevices.
   S.prefs.src = 'sim'; $('sel-src').value = 'sim'; startSimLoop(); renderControls();
 } else startCamera();
 window.__kinetix = { S, engine }; // acceso para pruebas
+// Modo sin conexión (solo cuando se sirve por HTTPS/localhost junto a sw.js)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 }
 </script>
 </body>
