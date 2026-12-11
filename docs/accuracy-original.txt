@@ -1,0 +1,50 @@
+MOTOR: ORIGINAL
+
+[Sentadilla, sense soroll] fps=60 soroll=0px → reps detectades 4/4
+  rep1: real VM=1.00 ROM=50cm | motor VM=1.00 ROM=50cm  error VM=0%
+  rep2: real VM=0.80 ROM=50cm | motor VM=0.81 ROM=50cm  error VM=1%
+  rep3: real VM=0.60 ROM=50cm | motor VM=0.62 ROM=50cm  error VM=3%
+  rep4: real VM=0.45 ROM=50cm | motor VM=0.48 ROM=50cm  error VM=7%
+
+[Sentadilla, sense soroll] fps=30 soroll=0px → reps detectades 4/4
+  rep1: real VM=1.00 ROM=50cm | motor VM=0.94 ROM=50cm  error VM=-6%
+  rep2: real VM=0.80 ROM=50cm | motor VM=0.79 ROM=50cm  error VM=-1%
+  rep3: real VM=0.60 ROM=50cm | motor VM=0.60 ROM=50cm  error VM=0%
+  rep4: real VM=0.45 ROM=50cm | motor VM=0.47 ROM=50cm  error VM=4%
+
+[Sentadilla, soroll realista] fps=60 soroll=1.5px → reps detectades 2/4
+  rep1: real VM=1.00 ROM=50cm | motor VM=1.03 ROM=50cm  error VM=3%
+  rep2: real VM=0.80 ROM=50cm | motor VM=0.58 ROM=45cm  error VM=-28%
+  rep3: real VM=0.60 ROM=50cm | motor VM=— ROM=—cm
+  rep4: real VM=0.45 ROM=50cm | motor VM=— ROM=—cm
+
+[Sentadilla, soroll realista] fps=30 soroll=1.5px → reps detectades 2/4
+  rep1: real VM=1.00 ROM=50cm | motor VM=0.79 ROM=50cm  error VM=-21%
+  rep2: real VM=0.80 ROM=50cm | motor VM=0.46 ROM=50cm  error VM=-43%
+  rep3: real VM=0.60 ROM=50cm | motor VM=— ROM=—cm
+  rep4: real VM=0.45 ROM=50cm | motor VM=— ROM=—cm
+
+[Press banca pesat amb punt de bloqueig] fps=60 soroll=1px → reps detectades 0/3
+  rep1: real VM=0.35 ROM=40cm | motor VM=— ROM=—cm
+  rep2: real VM=0.28 ROM=40cm | motor VM=— ROM=—cm
+  rep3: real VM=0.22 ROM=40cm | motor VM=— ROM=—cm
+
+[Càrrega lleugera ràpida] fps=30 soroll=1px → reps detectades 2/2
+  rep1: real VM=1.30 ROM=45cm | motor VM=1.35 ROM=45cm  error VM=4%
+  rep2: real VM=1.20 ROM=45cm | motor VM=1.04 ROM=45cm  error VM=-13%
+
+[Pes mort (comença a baix)] fps=60 soroll=1px → reps detectades 2/3
+  rep1: real VM=0.70 ROM=50cm | motor VM=0.75 ROM=50cm  error VM=7%
+  rep2: real VM=0.65 ROM=50cm | motor VM=0.71 ROM=50cm  error VM=9%
+  rep3: real VM=0.60 ROM=50cm | motor VM=— ROM=—cm
+
+[Sentadilla, soroll alt] fps=30 soroll=3px → reps detectades 2/4
+  rep1: real VM=1.00 ROM=50cm | motor VM=1.06 ROM=49cm  error VM=6%
+  rep2: real VM=0.80 ROM=50cm | motor VM=0.65 ROM=50cm  error VM=-19%
+  rep3: real VM=0.60 ROM=50cm | motor VM=— ROM=—cm
+  rep4: real VM=0.45 ROM=50cm | motor VM=— ROM=—cm
+
+[Press banca amb pausa 1 s] fps=30 soroll=1.5px → reps detectades 0/3
+  rep1: real VM=0.60 ROM=40cm | motor VM=— ROM=—cm
+  rep2: real VM=0.50 ROM=40cm | motor VM=— ROM=—cm
+  rep3: real VM=0.40 ROM=40cm | motor VM=— ROM=—cm
