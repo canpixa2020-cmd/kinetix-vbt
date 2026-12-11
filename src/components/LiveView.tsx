@@ -25,11 +25,43 @@ interface Props {
   onFps: (fps: number) => void;
   onLocked: (locked: boolean) => void;
   onBoxSize: (w: number, h: number) => void;
+  onCameraInfo?: (info: string) => void;
+}
+
+/**
+ * Pide 60 fps de forma escalonada. Exigir 60 (exact) sin alternativa haría fallar la cámara
+ * en los dispositivos que no lo soportan; por eso se baja la resolución antes de renunciar a los 60 fps.
+ */
+async function openCamera60(): Promise<{ stream: MediaStream; info: string }> {
+  const base = { facingMode: { ideal: 'environment' } };
+  const attempts: MediaTrackConstraints[] = [
+    { ...base, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { exact: 60 } },
+    { ...base, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { exact: 60 } },
+    { ...base, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+  ];
+  let lastErr: unknown = null;
+  for (const video of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+      const track = stream.getVideoTracks()[0];
+      // Algunos navegadores aceptan la petición y entregan menos: se reintenta sobre la pista abierta.
+      if ((track.getSettings().frameRate ?? 0) < 59) {
+        await track.applyConstraints({ ...video, frameRate: { ideal: 60 } }).catch(() => {});
+      }
+      const st = track.getSettings();
+      return { stream, info: `${st.width ?? '?'}×${st.height ?? '?'} @ ${Math.round(st.frameRate ?? 0) || '?'} fps sol·licitats` };
+    } catch (e: any) {
+      lastErr = e;
+      // Solo se prueba la siguiente opción si el problema son las restricciones, no un permiso denegado.
+      if (e?.name !== 'OverconstrainedError' && e?.name !== 'ConstraintNotSatisfiedError') throw e;
+    }
+  }
+  throw lastErr;
 }
 
 const PROC_WIDTH = 180; // resolució de procés recomanada pel motor
 
-export function LiveView({ engine, mode, plateRadiusPx, telemetryRef, simRef, onFps, onLocked, onBoxSize }: Props) {
+export function LiveView({ engine, mode, plateRadiusPx, telemetryRef, simRef, onFps, onLocked, onBoxSize, onCameraInfo }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -115,15 +147,9 @@ export function LiveView({ engine, mode, plateRadiusPx, telemetryRef, simRef, on
 
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: { ideal: 'environment' },
-            frameRate: { ideal: 60 }, // sense 'min': Safari iOS pot rebutjar restriccions estrictes
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-        });
+        const opened = await openCamera60();
+        stream = opened.stream;
+        onCameraInfo?.(opened.info);
         if (stopped) return;
         video.srcObject = stream;
         await video.play();

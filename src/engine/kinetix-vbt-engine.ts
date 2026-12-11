@@ -444,6 +444,14 @@ export class KinetixVBTEngine {
 
     const durationSec = (endP.t - startP.t) / 1000;
     if (durationSec <= 0) return null;
+
+    // Plausibilitat física: un salt > 12 cm entre dos fotogrames (> 3,6 m/s fins i tot a 30 fps)
+    // no és moviment de la barra sinó un salt del tracking (objectiu perdut i recuperat, toc nou...).
+    const maxJumpPx = this.cmToPx(12);
+    for (let i = 1; i < seg.length; i++) {
+      if (seg[i].t < startP.t - 100 || seg[i - 1].t > endP.t + 100) continue;
+      if (Math.abs(seg[i].y - seg[i - 1].y) > maxJumpPx) return null;
+    }
     const meanVel = this.pixelsToMeters(startP.y - endP.y) / durationSec;
     let peakVel = meanVel;
     for (let i = s; i <= e; i++) peakVel = Math.max(peakVel, vel[i]);

@@ -49,6 +49,23 @@ describe('detecció de repeticions i VM', () => {
     expect(rec.avgRomCm).toBe(50);
   });
 
+  it('un salt del tracking no compta com a repetició', () => {
+    const got: RepMetrics[] = [];
+    const eng = new KinetixVBTEngine({ plateRadiusPx: RADIUS }, { onRepCompleted: (r) => got.push(r) });
+    const bottom = 200 + 0.5 / MPP;
+    let t = 1000;
+    for (let i = 0; i < 30; i++, t += 1000 / 30) eng.feedExternalCoordinates(100, bottom, t); // barra a baix
+    eng.startSet();
+    for (let i = 0; i < 60; i++, t += 1000 / 30) eng.feedExternalCoordinates(100, 200, t); // salt instantani a dalt
+    expect(got.length).toBe(0);
+    // i després una rep real es mesura bé
+    const tr = createBarTrajectory([{ meanVel: 0.6, romM: 0.5 }], { topYPx: 200, metersPerPx: MPP, leadInSec: 0.5 });
+    const t0 = t;
+    for (let x = 0; x < tr.totalSec + 1; x += 1 / 30) eng.feedExternalCoordinates(100, tr.yAt(x), t0 + x * 1000);
+    expect(got.length).toBe(1);
+    expect(Math.abs(got[0].meanVel - 0.6) / 0.6).toBeLessThan(0.1);
+  });
+
   it('stopSet sense reps retorna null', () => {
     const eng = new KinetixVBTEngine();
     eng.startSet();

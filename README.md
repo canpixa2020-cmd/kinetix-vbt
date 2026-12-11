@@ -13,7 +13,8 @@ desa les sèries amb `stopSet()` i calcula el perfil càrrega-velocitat i l'1RM 
 | `src/lib/profile.ts` | Regles de fiabilitat al voltant d'`estimate1RM()`: ≥3 càrregues, MVT per exercici, finestra temporal, R², extrapolació |
 | `src/lib/storage.ts` | Persistència (localStorage) i exportació JSON |
 | `src/sim/barSimulator.ts` | Trajectòries de barra de velocitat coneguda (proves i demo) |
-| `tests/` | 19 proves (`npm test`) |
+| `src/lib/modes.ts` | Modes d'entrenament, equacions generals en VM, objectiu i feedback de zona |
+| `tests/` | 30 proves (`npm test`) |
 | `scripts/accuracy-report.ts` | Comparativa d'exactitud: `npx vite-node scripts/accuracy-report.ts` (`ENGINE=original` per a l'original) |
 
 ## Executar
@@ -44,6 +45,37 @@ npm run cap:sync
 3. Ajusta el **radi del disc** perquè el cercle discontinu coincideixi amb la vora. Un 5 % d'error aquí és un 5 % d'error a totes les velocitats.
 4. Comprova els fps que mostra la pantalla: a 30 fps les reps ràpides surten subestimades.
 
+## Modes d'entrenament per velocitat
+
+| Mode | % 1RM | Atura la sèrie a pèrdua de VM |
+|---|---|---|
+| Força màxima | 80–90 % | 15 % |
+| Potència | 40–60 % | 10 % |
+| Hipertròfia funcional | 65–80 % | 25 % |
+| Lliure | — | configurable |
+
+Rangs i llindars: valors de partida de la literatura VBT, editables a *Calibració i configuració*.
+La **VM objectiu** surt del perfil propi si hi ha 1RM vàlid (≥3 càrregues). Si no n'hi ha, surt de l'equació general
+en **velocitat mitjana** (la que mesura el motor) del grup González-Badillo / Pallarés, copiada del text complet:
+
+| Exercici | %1RM = | Font | VM a l'1RM |
+|---|---|---|---|
+| Sentadilla completa | −12,266·VM² − 82,567·VM + 124,75 | Martínez-Cava et al., J Sports Sci 2019 | 0,28 ± 0,04 |
+| Sentadilla paral·lela | 9,548·VM² − 123,460·VM + 137,74 | ídem | 0,29 ± 0,03 |
+| Mitja sentadilla | 44,314·VM² − 180,000·VM + 148,53 | ídem | 0,29 ± 0,04 |
+| Pes mort | 3,129·VM² − 82,178·VM + 120,38 | Morán-Navarro et al., Eur J Sport Sci 2021 | 0,24 ± 0,03 |
+| Press militar | 10,592·VM² − 77,083·VM + 115,35 | Hernández-Belmonte et al., Biol Sport 2021 | ~0,19 (MPV) |
+| Press banca | — (només s'ha trobat en MPV) | — | 0,17 (no verificat) |
+
+Press banca: sense equació en VM verificada, la velocitat objectiu només es calcula amb el perfil propi.
+Amb la millor VM de la sèrie, l'app indica si la càrrega és dins la zona, massa ràpida o massa lenta, i quants kg cal
+canviar (amb perfil propi).
+
+## Càmera a 60 fps
+
+Es demanen 60 fps de forma esglaonada: exacte a 720p → exacte a 480p → preferència. Exigir-los sense alternativa fa fallar
+la càmera als dispositius que no els suporten. La pantalla mostra la resolució i els fps obtinguts.
+
 ## Canvis al motor (API idèntica)
 
 L'original calculava la velocitat fotograma a fotograma. Amb 1,5 px de soroll de tracking, això dona uns ±0,3 m/s
@@ -57,8 +89,8 @@ de soroll, per sobre dels llindars de fase (0,04–0,08 m/s). Resultat amb l'ori
 | Pes mort (comença a baix) | 2/3 | 3/3 |
 
 Canvis: velocitat per regressió en una finestra de 150 ms; detecció de fases per desplaçament amb histèresi de 3 cm;
-mètriques calculades després de cada rep amb suavitzat centrat; inici concèntric sense excèntrica; i cap
-alimentació amb posicions congelades quan es perd l'objectiu. L'original queda a `scripts/reference/`.
+mètriques calculades després de cada rep amb suavitzat centrat; inici concèntric sense excèntrica; cap
+alimentació amb posicions congelades quan es perd l'objectiu; i es descarten les reps amb salts de tracking (>12 cm entre fotogrames). L'original queda a `scripts/reference/`.
 
 ## Exactitud mesurada (simulació, no validada amb persones)
 

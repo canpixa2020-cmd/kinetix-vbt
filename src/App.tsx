@@ -6,6 +6,7 @@ import { DEFAULT_EXERCISES } from './lib/exercises';
 import { computeProfile } from './lib/profile';
 import { exportSetsJson, loadPrefs, loadSets, Prefs, savePrefs, saveSets, StoredSet } from './lib/storage';
 import { createBarTrajectory } from './sim/barSimulator';
+import { MODES, ModeId, computeTarget, getMode, zoneFeedback } from './lib/modes';
 
 const DEFAULT_PREFS: Prefs = {
   plateRadiusPx: 65,
@@ -14,6 +15,8 @@ const DEFAULT_PREFS: Prefs = {
   mvtByExercise: Object.fromEntries(DEFAULT_EXERCISES.map((e) => [e.name, e.mvt])),
   exercise: DEFAULT_EXERCISES[0].name,
   weightKg: 60,
+  mode: 'lliure',
+  modeOverrides: {},
 };
 
 type Tab = 'live' | 'profile' | 'history';
@@ -33,6 +36,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [days, setDays] = useState(21);
   const [includeSim, setIncludeSim] = useState(false);
+  const [cameraInfo, setCameraInfo] = useState<string | null>(null);
 
   const telemetryRef = useRef<Telemetry | null>(null);
   const simRef = useRef<SimState | null>(null);
@@ -69,10 +73,14 @@ export default function App() {
 
   useEffect(() => savePrefs(prefs), [prefs]);
   useEffect(() => saveSets(sets), [sets]);
+  const tmode = getMode(prefs.mode, prefs.modeOverrides);
+  // En un mode amb objectiu, el llindar d'aturada és la pèrdua de velocitat del mode.
+  const vlStop = tmode.id === 'lliure' ? prefs.fatigueThreshold : tmode.vlStop;
+
   useEffect(() => {
     engine.setPlateCalibration(prefs.plateRadiusPx, prefs.plateDiameterCm);
-    engine.config.fatigueThreshold = prefs.fatigueThreshold;
-  }, [engine, prefs.plateRadiusPx, prefs.plateDiameterCm, prefs.fatigueThreshold]);
+    engine.config.fatigueThreshold = vlStop;
+  }, [engine, prefs.plateRadiusPx, prefs.plateDiameterCm, vlStop]);
 
   // Telemetria a la UI a ~10 Hz (el dibuix va a 60 fps per canvas, fora de React)
   useEffect(() => {
@@ -119,7 +127,7 @@ export default function App() {
       setNotice("No s'ha detectat cap repetició vàlida: la sèrie no s'ha desat.");
       return;
     }
-    setSets((prev) => [...prev, { ...rec, source: mode }]);
+    setSets((prev) => [...prev, { ...rec, source: mode, mode: prefs.mode }]);
     setNotice(`Sèrie desada: ${rec.reps.length} reps · millor VM ${rec.bestMeanVel.toFixed(2)} m/s · pèrdua ${rec.velocityLossPct} %`);
   };
 
@@ -130,6 +138,11 @@ export default function App() {
 
   const last = reps[reps.length - 1];
   const best = reps.length ? Math.max(...reps.map((r) => r.meanVel)) : null;
+  const own = profile.shown1RM !== null ? { slope: profile.slope, intercept: profile.intercept, oneRM: profile.shown1RM } : null;
+  const target = computeTarget(tmode, prefs.exercise, own);
+  const feedback = best !== null && target ? zoneFeedback(best, target, own) : null;
+  const setOverride = (patch: Partial<{ pctMin: number; pctMax: number; vlStop: number }>) =>
+    update({ modeOverrides: { ...prefs.modeOverrides, [tmode.id]: { pctMin: tmode.pctMin, pctMax: tmode.pctMax, vlStop: tmode.vlStop, ...patch } } });
   const mmPerPx = (prefs.plateDiameterCm * 10) / (prefs.plateRadiusPx * 2);
 
   return (
@@ -170,6 +183,31 @@ export default function App() {
 
       {tab === 'live' && (
         <>
+          <div className="modes" role="radiogroup" aria-label="Mode d'entrenament">
+            {MODES.map((m) => (
+              <button key={m.id} role="radio" aria-checked={prefs.mode === m.id}
+                className={prefs.mode === m.id ? 'mode on' : 'mode'} disabled={recording}
+                onClick={() => update({ mode: m.id as ModeId })}>
+                {m.name}
+              </button>
+            ))}
+          </div>
+          {tmode.id !== 'lliure' && (
+            <section className="target" aria-live="polite">
+              <p className="t-main">
+                <strong>{tmode.pctMin}–{tmode.pctMax} % 1RM</strong>
+                {target ? <> · VM objectiu <strong>{target.vLow.toFixed(2)}–{target.vHigh.toFixed(2)} m/s</strong></> : null}
+                {' '}· atura a −{tmode.vlStop} %
+              </p>
+              {target?.kgMin != null && (
+                <p className="t-sub">Càrrega suggerida: <strong>{target.kgMin}–{target.kgMax} kg</strong></p>
+              )}
+              <p className="t-sub muted">
+                {target ? `Font: ${target.sourceLabel}.` : `${prefs.exercise}: sense equació general en VM verificada. Calen 3 càrregues al teu perfil per calcular la velocitat objectiu.`}
+                {' '}{tmode.cue}
+              </p>
+            </section>
+          )}
           <LiveView
             key={mode}
             engine={engine}
@@ -180,6 +218,7 @@ export default function App() {
             onFps={setFps}
             onLocked={setLocked}
             onBoxSize={(w, h) => (boxRef.current = { w, h })}
+            onCameraInfo={setCameraInfo}
           />
 
           <section className="metrics" aria-live="polite">
@@ -188,9 +227,17 @@ export default function App() {
             <Metric label="ROM" value={last ? String(last.romCm) : '—'} unit="cm" />
             <Metric label="Pèrdua VM" value={last ? String(last.lossPct) : '—'} unit="%" alert={fatigue} />
           </section>
+          {feedback && (
+            <p className={`status ${feedback.status === 'zona' ? 'good' : 'warn'}`} role="status">
+              {feedback.status === 'zona'
+                ? `✓ Càrrega dins la zona de ${tmode.name.toLowerCase()} (millor VM ${best!.toFixed(2)} m/s).`
+                : `${feedback.status === 'rapida' ? '↑ Massa ràpida' : '↓ Massa lenta'} per a ${tmode.name.toLowerCase()} (millor VM ${best!.toFixed(2)} m/s)` +
+                  (feedback.deltaKg !== null ? `: ${feedback.deltaKg > 0 ? 'puja' : 'baixa'} uns ${Math.abs(feedback.deltaKg)} kg a la propera sèrie.` : `: ${feedback.status === 'rapida' ? 'puja' : 'baixa'} la càrrega a la propera sèrie.`)}
+            </p>
+          )}
           {fatigue && (
             <p className="status crit" role="alert">
-              ⛔ Pèrdua de velocitat ≥ {prefs.fatigueThreshold} %: considera aturar la sèrie.
+              ⛔ Pèrdua de velocitat ≥ {vlStop} %{tmode.id !== 'lliure' ? ` (límit de ${tmode.name.toLowerCase()})` : ''}: atura la sèrie.
             </p>
           )}
 
@@ -199,6 +246,7 @@ export default function App() {
             {best !== null && ` · millor VM ${best.toFixed(2)} m/s`}
             {live.lost && <span className="status warn"> · ⚠ objectiu perdut</span>}
           </p>
+          {mode === 'camera' && cameraInfo && <p className="sub muted small">Càmera: {cameraInfo}</p>}
           {mode === 'camera' && fps > 0 && fps < 50 && (
             <p className="status warn">⚠ {fps} fps: en reps ràpides (&gt;1 m/s) la VM pot sortir subestimada un 10-15 %.</p>
           )}
@@ -244,11 +292,37 @@ export default function App() {
               <input type="number" step={0.5} value={prefs.plateDiameterCm}
                 onChange={(e) => update({ plateDiameterCm: Number(e.target.value) })} disabled={recording} />
             </label>
-            <label>
-              Llindar d'alerta de pèrdua (%)
-              <input type="number" min={5} max={60} value={prefs.fatigueThreshold}
-                onChange={(e) => update({ fatigueThreshold: Number(e.target.value) })} />
-            </label>
+            {tmode.id === 'lliure' ? (
+              <label>
+                Llindar d'alerta de pèrdua (%) · mode lliure
+                <input type="number" min={5} max={60} value={prefs.fatigueThreshold}
+                  onChange={(e) => update({ fatigueThreshold: Number(e.target.value) })} />
+              </label>
+            ) : (
+              <>
+                <p className="small"><strong>Paràmetres de {tmode.name.toLowerCase()}</strong> (valors de partida de la literatura VBT, editables)</p>
+                <div className="row controls">
+                  <label>% 1RM mín.
+                    <input type="number" min={20} max={100} value={tmode.pctMin} disabled={recording}
+                      onChange={(e) => setOverride({ pctMin: Number(e.target.value) })} />
+                  </label>
+                  <label>% 1RM màx.
+                    <input type="number" min={20} max={100} value={tmode.pctMax} disabled={recording}
+                      onChange={(e) => setOverride({ pctMax: Number(e.target.value) })} />
+                  </label>
+                  <label>Atura a pèrdua (%)
+                    <input type="number" min={5} max={60} value={tmode.vlStop} disabled={recording}
+                      onChange={(e) => setOverride({ vlStop: Number(e.target.value) })} />
+                  </label>
+                </div>
+                {prefs.modeOverrides[tmode.id] && (
+                  <button className="link" disabled={recording} onClick={() => {
+                    const { [tmode.id]: _, ...rest } = prefs.modeOverrides;
+                    update({ modeOverrides: rest });
+                  }}>Restaura els valors per defecte</button>
+                )}
+              </>
+            )}
           </details>
         </>
       )}
@@ -291,7 +365,10 @@ export default function App() {
               {[...sets].reverse().map((s) => (
                 <tr key={s.id}>
                   <td>{new Date(s.timestamp).toLocaleString('ca')}</td>
-                  <td>{s.exercise}{s.source === 'simulator' && <em className="muted"> (sim.)</em>}</td>
+                  <td>
+                    {s.exercise}{s.source === 'simulator' && <em className="muted"> (sim.)</em>}
+                    {s.mode && s.mode !== 'lliure' && <div className="muted small">{getMode(s.mode).name}</div>}
+                  </td>
                   <td>{s.weightKg} kg</td>
                   <td>{s.reps.length} reps</td>
                   <td>{s.bestMeanVel.toFixed(2)} m/s</td>

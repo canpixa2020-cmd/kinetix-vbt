@@ -74,3 +74,11 @@ summary { cursor: pointer; font-weight: 600; }
 .rm-box .big { font-size: 20px; }
 @media (max-width: 420px) { .metric .m-value { font-size: 18px; } .metric.big .m-value { font-size: 24px; } }
 .live-hint.warn { color: var(--warn); top: 10px; bottom: auto; }
+.modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 4px 0 8px; }
+.mode { min-height: 44px; padding: 6px 4px; font-size: 13px; line-height: 1.15; }
+.mode.on { background: var(--series-1); border-color: var(--series-1); color: #fff; font-weight: 600; }
+.target { background: var(--surface-1); border-left: 3px solid var(--series-1); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.target p { margin: 2px 0; }
+.t-main { font-size: 14px; }
+.t-sub { font-size: 13px; }
+.status.good { color: var(--good); font-weight: 600; }
