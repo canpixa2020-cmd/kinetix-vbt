@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KinetiX">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>KinetiX VBT</title>
+<style>
+:root{color-scheme:dark;--bg:#111;--s1:#1a1a1a;--s2:#242424;--line:#2e2e2e;--ink:#efefef;--mut:#9c9c9c;--acc:#338ced;--good:#2fbf4a;--warn:#e0a020;--crit:#eb6263;--fast:#4fb3ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.app{max-width:760px;margin:0 auto;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+h1{font-size:21px;margin:0;letter-spacing:-.01em}h1 b{color:var(--acc)}
+h2{font-size:16px;margin:0 0 8px}
+nav{display:flex;gap:4px}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--s2);border:1px solid #363636;border-radius:9px;padding:9px 12px;min-height:44px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tab[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;flex:1}
+.danger{background:var(--crit);border-color:var(--crit);color:#111;font-weight:700;flex:1}
+.ghost{background:none;border-color:#363636}
+.link{background:none;border:none;color:var(--acc);padding:4px 0;min-height:auto}
+select,input[type=number]{background:var(--s2);border:1px solid #363636;border-radius:9px;padding:9px;font-size:16px;width:100%}
+input[type=range]{width:100%}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+label.inline{flex-direction:row;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+.grid{display:grid;gap:8px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.card{background:var(--s1);border-radius:12px;padding:12px;margin:10px 0}
+.muted{color:var(--mut)}.small{font-size:12px}
+.target{border-left:3px solid var(--acc)}
+.target p{margin:2px 0}
+.live-wrap{display:flex;justify-content:center;width:100%}
+.live{position:relative;background:#000;border-radius:12px;overflow:hidden;touch-action:none;flex:none}
+.live video,.live canvas{position:absolute;inset:0;width:100%;height:100%}
+.live video{object-fit:fill}
+.hint{position:absolute;left:8px;right:8px;bottom:8px;text-align:center;background:rgba(0,0,0,.7);padding:8px;border-radius:8px;font-size:13px}
+.hint.top{top:8px;bottom:auto;color:var(--warn)}
+.metric{background:var(--s1);border-radius:10px;padding:8px;display:flex;flex-direction:column}
+.metric span{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.metric b{font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.metric b small{font-size:11px;font-weight:400;color:var(--mut)}
+.metric.big b{font-size:28px}
+.metric.alert{outline:2px solid var(--crit)}
+.status{font-size:14px;margin:6px 0;font-weight:600}
+.st-zona{color:var(--good)}.st-rapida{color:var(--fast)}.st-lenta{color:var(--warn)}.st-cortar{color:var(--crit)}
+.badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:99px;background:var(--s2);font-weight:600}
+.badge.st-zona{background:rgba(47,191,74,.15)}.badge.st-rapida{background:rgba(79,179,255,.15)}.badge.st-lenta{background:rgba(224,160,32,.15)}.badge.st-cortar{background:rgba(235,98,99,.15)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:500}
+.scroll{overflow-x:auto}.nw{white-space:nowrap}#zone-table .grp{color:var(--ink);font-weight:700;padding-top:12px}#zone-table .badge{display:block;width:max-content;margin-top:3px}
+.zcards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.zcard{background:var(--s1);border-radius:12px;padding:10px;border-top:3px solid var(--acc)}
+.zcard h3{margin:0 0 6px;font-size:15px}
+.zcard .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.zcard p{margin:3px 0;font-size:13px}
+.z-potencia{border-top-color:#4fb3ff}.z-fm{border-top-color:#eb6263}.z-hip{border-top-color:#e0a020}
+.warnbox{border-left:3px solid var(--warn);background:var(--s1);padding:8px 10px;border-radius:8px;font-size:13px;margin:8px 0}
+.chart svg{width:100%;height:auto;display:block}
+.chart .grid-l{stroke:#2c2c2c}.chart .tick{fill:var(--mut);font-size:10px}.chart .fit{stroke:var(--acc);stroke-width:2;opacity:.75}
+.chart .pt{fill:var(--acc);stroke:var(--s1);stroke-width:2}.chart .mvt{stroke:var(--mut);stroke-dasharray:4 4}.chart .rm{fill:var(--s1);stroke:var(--ink);stroke-width:2}
+.chart .strong{fill:var(--ink);font-weight:700;font-size:11px}
+.view[hidden]{display:none}
+.toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#2b2b2b;border:1px solid #3a3a3a;padding:10px 14px;border-radius:10px;font-size:14px;max-width:92vw;z-index:9}
+@media(max-width:520px){.zcards{grid-template-columns:minmax(0,1fr)}.g5{grid-template-columns:repeat(3,minmax(0,1fr))}.metric b{font-size:18px}.metric.big b{font-size:24px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Kineti<b>X</b> VBT</h1>
+    <nav role="tablist">
+      <button class="tab" role="tab" id="tab-rec" data-view="rec" aria-selected="true">Grabar</button>
+      <button class="tab" role="tab" id="tab-zones" data-view="zones" aria-selected="false">Zonas</button>
+      <button class="tab" role="tab" id="tab-hist" data-view="hist" aria-selected="false">Historial</button>
+    </nav>
+  </header>
+
+  <!-- ============ GRABAR ============ -->
+  <section class="view" id="view-rec">
+    <div class="grid g2">
+      <label>Ejercicio<select id="sel-ex"></select></label>
+      <label>Carga (kg)<input id="in-kg" type="number" inputmode="decimal" min="0" step="2.5" value="60"></label>
+      <label>Objetivo<select id="sel-goal"></select></label>
+      <label>Fuente<select id="sel-src"><option value="camera">Cámara</option><option value="sim">Modo Simulador</option></select></label>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="chk-voice" checked> Voz (español)</label>
+      <span class="muted small" id="fps-info"></span>
+    </div>
+
+    <div class="card target" id="target-card" hidden></div>
+
+    <div class="live-wrap" id="live-wrap">
+      <div class="live" id="live">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div class="hint" id="hint">Toca el extremo de la barra o el disco para fijar el seguimiento</div>
+        <div class="hint top" id="hint-top" hidden></div>
+      </div>
+    </div>
+
+    <details class="card" id="calib">
+      <summary><b>Calibrador de disco (45 cm)</b> <span class="muted small" id="calib-sum"></span></summary>
+      <p class="small muted">Ajusta el radio hasta que el círculo discontinuo coincida con el borde del disco. Un 5 % de error aquí es un 5 % de error en todas las velocidades y en el ROM.</p>
+      <label>Radio del disco en pantalla: <span id="rad-val"></span> px
+        <input type="range" id="rng-rad" min="15" max="240" value="65"></label>
+      <label>Diámetro real del disco (cm)<input type="number" id="in-diam" step="0.5" min="10" max="60" value="45"></label>
+    </details>
+
+    <div class="grid g5" aria-live="polite">
+      <div class="metric"><span>Reps</span><b id="m-reps">0</b></div>
+      <div class="metric big"><span>V. media</span><b id="m-vm">—<small> m/s</small></b></div>
+      <div class="metric"><span>V. pico</span><b id="m-vp">—<small> m/s</small></b></div>
+      <div class="metric"><span>ROM</span><b id="m-rom">—<small> cm</small></b></div>
+      <div class="metric" id="m-loss-box"><span>Pérdida</span><b id="m-loss">—<small> %</small></b></div>
+    </div>
+    <p class="status" id="rep-status" role="status"></p>
+    <p class="muted small" id="phase-info">Fase: reposo</p>
+
+    <div class="row">
+      <button class="primary" id="btn-start">Iniciar serie</button>
+      <button class="danger" id="btn-stop" hidden>Detener y guardar</button>
+      <button class="ghost" id="btn-discard" hidden>Descartar</button>
+    </div>
+
+    <div class="scroll"><table id="rep-table" hidden>
+      <thead><tr><th>#</th><th>VM</th><th>VP</th><th>ROM</th><th>Pérdida</th><th>Zona</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+
+    <div class="card">
+      <h2>Series de hoy</h2>
+      <div id="today-sets"></div>
+    </div>
+  </section>
+
+  <!-- ============ ZONAS ============ -->
+  <section class="view" id="view-zones" hidden>
+    <div class="grid g2">
+      <label>Ejercicio<select id="sel-zone-ex"></select></label>
+    </div>
+    <div id="zone-source" class="warnbox"></div>
+    <div class="zcards" id="zone-cards"></div>
+    <div class="card scroll">
+      <h2>Tabla de zonas</h2>
+      <table id="zone-table"><thead><tr><th>Zona</th><th>VM (m/s)</th><th>% 1RM</th><th>Corte</th></tr></thead><tbody></tbody></table>
+      <p class="small muted">Repeticiones y descanso de cada zona: en las tarjetas de arriba.</p>
+    </div>
+    <p class="small muted">Sentadilla: Martínez-Cava et al., J Sports Sci 2019. Peso muerto: Morán-Navarro et al., Eur J Sport Sci 2021 (ecuaciones en velocidad media). % 1RM, pérdida de velocidad, repeticiones y descansos: valores de partida habituales en VBT, ajústalos a tu caso.</p>
+  </section>
+
+  <!-- ============ HISTORIAL ============ -->
+  <section class="view" id="view-hist" hidden>
+    <div class="grid g3">
+      <label>Ejercicio<select id="sel-hist-ex"></select></label>
+      <label>Ventana<select id="sel-days"><option value="7">7 días</option><option value="21" selected>21 días</option><option value="60">60 días</option><option value="36500">Todo</option></select></label>
+      <label class="inline" style="align-self:end"><input type="checkbox" id="chk-sim"> Incluir simuladas</label>
+    </div>
+    <div class="card chart">
+      <h2>Curva carga-velocidad</h2>
+      <div id="chart"></div>
+      <div id="rm-box"></div>
+    </div>
+    <div class="row">
+      <button id="btn-json">Exportar JSON</button>
+      <button id="btn-csv">Exportar CSV</button>
+      <button class="ghost" id="btn-clear">Borrar historial</button>
+    </div>
+    <div class="card scroll">
+      <h2>Historial</h2>
+      <table id="hist-table"><thead><tr><th>Fecha</th><th>Ejercicio</th><th>Carga</th><th>Objetivo</th><th>Reps</th><th>Mejor VM</th><th>Pérdida</th><th></th></tr></thead><tbody></tbody></table>
+      <p class="muted small" id="hist-empty">Aún no hay series guardadas.</p>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+'use strict';
+/* =====================================================================
+ * Motor KinetiX VBT (revisado y probado: 30 tests en el proyecto).
+ * ===================================================================== */
+class KinetixVBTEngine {
+  constructor(config, callbacks) {
+    // Estat del Tracker Òptic
+    this.trackerActive = false;
+    this.targetPos = { x: 0, y: 0 };
+    this.targetColor = null;
+    this.trail = [];
+    this.smoothedY = 0;
+    this.prevTime = 0;
+    this.lostFrames = 0;
+    this.history = [];
+    // Estat de la Sèrie i Màquina d'Estats Biomecànica
+    this.isRecording = false;
+    this.phase = "IDLE";
+    this.topY = null;
+    this.bottomY = null;
+    this.concentricStartTime = 0;
+    this.concentricSamples = [];
+    this.bottomTime = 0;
+    this.idleLowY = null;
+    this.idleLowTime = 0;
+    this.concTopY = 0;
+    this.concTopTime = 0;
+    this.lastRepEndTime = 0;
+    this.currentReps = [];
+    this.bestMeanVel = 0;
+    this.config = {
+      plateDiameterCm: 45,
+      plateRadiusPx: 65,
+      fatigueThreshold: 20,
+      minRomCm: 15,
+      velThresholdMs: 0.08,
+      ...config
+    };
+    this.callbacks = callbacks || {};
+  }
+  // --------------------------------------------------------------------------
+  // 1. CALIBRACIÓ I CONVERSIÓ MÈTRICA
+  // --------------------------------------------------------------------------
+  setPlateCalibration(radiusPx, diameterCm = 45) {
+    this.config.plateRadiusPx = Math.max(10, radiusPx);
+    this.config.plateDiameterCm = diameterCm;
+  }
+  pixelsToMeters(deltaPx) {
+    const plateDiameterPx = this.config.plateRadiusPx * 2;
+    const metersPerPixel = this.config.plateDiameterCm / 100 / plateDiameterPx;
+    return deltaPx * metersPerPixel;
+  }
+  // --------------------------------------------------------------------------
+  // 2. SELECCIÓ D'OBJECTIU I TRACKING ÒPTIC (60 FPS)
+  // --------------------------------------------------------------------------
+  /**
+   * Fixa el punt inicial quan l'usuari toca el disc a la pantalla i mostra el color RGB.
+   */
+  lockTarget(x, y, sampledColor) {
+    this.targetPos = { x, y };
+    this.smoothedY = y;
+    this.prevTime = performance.now();
+    this.trackerActive = true;
+    this.trail = [];
+    this.history = [];
+    this.lostFrames = 0;
+    if (sampledColor) {
+      this.targetColor = sampledColor;
+    }
+  }
+  /**
+   * Processa un frame de ImageData (recomanat a resolució reduïda ex. 180px d'ample)
+   * per rastrejar el centroide de color dins una finestra local (ROI).
+   */
+  processVideoFrame(imageData, displayWidth, displayHeight, nowMs = performance.now()) {
+    var _a, _b;
+    if (!this.trackerActive) return;
+    if (this.targetColor) {
+      const procW = imageData.width;
+      const procH = imageData.height;
+      const scaleX = procW / displayWidth;
+      const scaleY = procH / displayHeight;
+      const cx = Math.round(this.targetPos.x * scaleX);
+      const cy = Math.round(this.targetPos.y * scaleY);
+      const searchRadius = Math.max(18, Math.round(this.config.plateRadiusPx * scaleX * 1.2));
+      const startX = Math.max(0, cx - searchRadius);
+      const startY = Math.max(0, cy - searchRadius);
+      const w = Math.min(procW - startX, searchRadius * 2);
+      const h = Math.min(procH - startY, searchRadius * 2);
+      if (w > 0 && h > 0) {
+        const data = imageData.data;
+        const { r: tr, g: tg, b: tb } = this.targetColor;
+        let sumX = 0;
+        let sumY = 0;
+        let totalWeight = 0;
+        for (let py = startY; py < startY + h; py++) {
+          for (let px = startX; px < startX + w; px++) {
+            const idx = (py * procW + px) * 4;
+            const dr = data[idx] - tr;
+            const dg = data[idx + 1] - tg;
+            const db = data[idx + 2] - tb;
+            const distSq = dr * dr + dg * dg + db * db;
+            if (distSq < 2600) {
+              const weight = 1 / (1 + distSq * 0.01);
+              sumX += px * weight;
+              sumY += py * weight;
+              totalWeight += weight;
+            }
+          }
+        }
+        if (totalWeight > 2) {
+          const newX = sumX / totalWeight / scaleX;
+          const newY = sumY / totalWeight / scaleY;
+          this.targetPos.x = this.targetPos.x * 0.35 + newX * 0.65;
+          this.targetPos.y = this.targetPos.y * 0.25 + newY * 0.75;
+          this.lostFrames = 0;
+        } else {
+          this.lostFrames++;
+        }
+      }
+    }
+    if (this.lostFrames >= 3) {
+      (_b = (_a = this.callbacks).onFrameProcessed) == null ? void 0 : _b.call(_a, {
+        position: { ...this.targetPos },
+        instantVel: 0,
+        phase: this.phase,
+        trail: [...this.trail],
+        trackingLost: true
+      });
+      return;
+    }
+    this.processKinematics(this.targetPos.y, nowMs);
+  }
+  /**
+   * També es pot alimentar directament amb coordenades externes (ex. MediaPipe / PoseNet / Simulador)
+   */
+  feedExternalCoordinates(x, y, nowMs = performance.now()) {
+    this.targetPos = { x, y };
+    this.trackerActive = true;
+    this.processKinematics(y, nowMs);
+  }
+  // --------------------------------------------------------------------------
+  // 3. CINEMÀTICA I DETECCIÓ DE REPETICIONS
+  // --------------------------------------------------------------------------
+  cmToPx(cm) {
+    return cm / 100 / this.pixelsToMeters(1);
+  }
+  /** Regressió lineal de y(t) sobre els últims `windowMs`: posició ajustada (px) i velocitat (m/s, + = amunt). */
+  fitRecent(windowMs) {
+    const h = this.history;
+    const tEnd = h[h.length - 1].t;
+    let n = 0, st = 0, sy = 0, stt = 0, sty = 0;
+    for (let i = h.length - 1; i >= 0 && tEnd - h[i].t <= windowMs; i--) {
+      const t = (h[i].t - tEnd) / 1e3;
+      n++;
+      st += t;
+      sy += h[i].y;
+      stt += t * t;
+      sty += t * h[i].y;
+    }
+    const den = n * stt - st * st;
+    if (n < 2 || den <= 0) return { pos: h[h.length - 1].y, vel: 0 };
+    const slope = (n * sty - st * sy) / den;
+    const intercept = (sy - slope * st) / n;
+    return { pos: intercept, vel: -this.pixelsToMeters(slope) };
+  }
+  processKinematics(currentY, nowMs) {
+    var _a, _b;
+    if (!this.prevTime || this.history.length === 0) {
+      this.prevTime = nowMs;
+      this.smoothedY = currentY;
+      this.history = [{ t: nowMs, y: currentY }];
+      return;
+    }
+    const dt = (nowMs - this.prevTime) / 1e3;
+    if (dt <= 5e-3) return;
+    if (dt > 0.5) {
+      this.prevTime = nowMs;
+      this.history = [{ t: nowMs, y: currentY }];
+      this.smoothedY = currentY;
+      return;
+    }
+    this.history.push({ t: nowMs, y: currentY });
+    while (this.history.length > 2 && nowMs - this.history[0].t > 15e3) this.history.shift();
+    const { pos, vel: instVel } = this.fitRecent(150);
+    this.smoothedY = pos;
+    this.trail.push({
+      x: this.targetPos.x,
+      y: this.smoothedY,
+      vel: instVel,
+      time: nowMs
+    });
+    if (this.trail.length > 45) this.trail.shift();
+    if (this.isRecording) {
+      this.updateRepStateMachine(this.smoothedY, instVel, nowMs);
+    }
+    (_b = (_a = this.callbacks).onFrameProcessed) == null ? void 0 : _b.call(_a, {
+      position: { ...this.targetPos, y: this.smoothedY },
+      instantVel: instVel,
+      phase: this.phase,
+      trail: [...this.trail]
+    });
+    this.prevTime = nowMs;
+  }
+  /**
+   * Detecció de fases per desplaçament amb histèresi (robusta al soroll):
+   *  IDLE -> ECCENTRIC quan la barra baixa > 3 cm des del punt alt.
+   *  IDLE -> CONCENTRIC quan puja > 3 cm des del punt baix (exercicis que comencen a baix).
+   *  ECCENTRIC -> CONCENTRIC quan puja > 3 cm des del punt més baix.
+   *  CONCENTRIC acaba quan torna a baixar > 2,5 cm o queda aturada 500 ms al punt alt.
+   */
+  updateRepStateMachine(yPx, _instVel, nowMs) {
+    const hyst = this.cmToPx(3);
+    const settle = this.cmToPx(2.5);
+    if (this.phase === "IDLE") {
+      if (this.topY === null || yPx < this.topY) this.topY = yPx;
+      if (this.idleLowY === null || yPx > this.idleLowY) {
+        this.idleLowY = yPx;
+        this.idleLowTime = nowMs;
+      }
+      if (yPx > this.topY + hyst) {
+        this.phase = "ECCENTRIC";
+        this.bottomY = yPx;
+        this.bottomTime = nowMs;
+      } else if (yPx < this.idleLowY - hyst) {
+        this.phase = "CONCENTRIC";
+        this.bottomY = this.idleLowY;
+        this.bottomTime = this.idleLowTime;
+        this.concTopY = yPx;
+        this.concTopTime = nowMs;
+      }
+    } else if (this.phase === "ECCENTRIC") {
+      if (this.bottomY === null || yPx > this.bottomY) {
+        this.bottomY = yPx;
+        this.bottomTime = nowMs;
+      }
+      if (yPx < this.bottomY - hyst) {
+        this.phase = "CONCENTRIC";
+        this.concTopY = yPx;
+        this.concTopTime = nowMs;
+      }
+    } else if (this.phase === "CONCENTRIC") {
+      if (yPx < this.concTopY) {
+        this.concTopY = yPx;
+        this.concTopTime = nowMs;
+      }
+      if (yPx > this.concTopY + settle || nowMs - this.concTopTime > 500) {
+        const m = this.analyzeConcentric(Math.max(this.bottomTime - 800, this.lastRepEndTime), nowMs);
+        if (m && m.romCm >= this.config.minRomCm && m.durationSec >= 0.18) {
+          this.registerRep(m.meanVel, m.peakVel, m.romCm, m.durationSec, nowMs);
+        }
+        this.phase = "IDLE";
+        this.lastRepEndTime = this.concTopTime;
+        this.topY = this.concTopY;
+        this.idleLowY = yPx;
+        this.idleLowTime = nowMs;
+        this.bottomY = yPx;
+        this.concentricSamples = [];
+      }
+    }
+  }
+  /**
+   * Anàlisi a posteriori de la fase concèntrica amb suavitzat centrat (sense desfasament):
+   * inici/final = on la velocitat suavitzada creua 0,05 m/s al voltant del recorregut ascendent.
+   */
+  analyzeConcentric(fromMs, toMs) {
+    const seg = this.history.filter((p) => p.t >= fromMs && p.t <= toMs);
+    if (seg.length < 5) return null;
+    const half = 60;
+    const pos = [];
+    const vel = [];
+    for (let i = 0; i < seg.length; i++) {
+      const tc = seg[i].t;
+      let n = 0, st = 0, sy = 0, stt = 0, sty = 0;
+      for (let j = i; j >= 0 && tc - seg[j].t <= half; j--) {
+        const t = (seg[j].t - tc) / 1e3;
+        n++;
+        st += t;
+        sy += seg[j].y;
+        stt += t * t;
+        sty += t * seg[j].y;
+      }
+      for (let j = i + 1; j < seg.length && seg[j].t - tc <= half; j++) {
+        const t = (seg[j].t - tc) / 1e3;
+        n++;
+        st += t;
+        sy += seg[j].y;
+        stt += t * t;
+        sty += t * seg[j].y;
+      }
+      const den = n * stt - st * st;
+      const slope = den > 0 ? (n * sty - st * sy) / den : 0;
+      pos.push((sy - slope * st) / n);
+      vel.push(-this.pixelsToMeters(slope));
+    }
+    let topIdx = 0;
+    for (let i = 1; i < pos.length; i++) if (pos[i] < pos[topIdx]) topIdx = i;
+    let botIdx = 0;
+    for (let i = 1; i < topIdx; i++) if (pos[i] > pos[botIdx]) botIdx = i;
+    if (topIdx <= botIdx + 2) return null;
+    const vOn = 0.05;
+    const rom = pos[botIdx] - pos[topIdx];
+    let i10 = botIdx;
+    while (i10 < topIdx && pos[botIdx] - pos[i10] < 0.1 * rom) i10++;
+    let i90 = i10;
+    while (i90 < topIdx && pos[botIdx] - pos[i90] < 0.9 * rom) i90++;
+    let s = i10;
+    while (s > botIdx && vel[s] > vOn) s--;
+    s = Math.min(s + 1, i10);
+    let e = i90;
+    while (e < topIdx && vel[e] > vOn) e++;
+    e = Math.max(e - 1, i90);
+    if (e <= s) return null;
+    const cross = (a, b) => {
+      const va = vel[a], vb = vel[b];
+      const f = vb !== va ? (vOn - va) / (vb - va) : 0;
+      const k = Math.min(1, Math.max(0, f));
+      return { t: seg[a].t + (seg[b].t - seg[a].t) * k, y: pos[a] + (pos[b] - pos[a]) * k };
+    };
+    const startP = s > 0 ? cross(s - 1, s) : { t: seg[s].t, y: pos[s] };
+    const endP = e + 1 < seg.length ? cross(e, e + 1) : { t: seg[e].t, y: pos[e] };
+    const durationSec = (endP.t - startP.t) / 1e3;
+    if (durationSec <= 0) return null;
+    const maxJumpPx = this.cmToPx(12);
+    for (let i = 1; i < seg.length; i++) {
+      if (seg[i].t < startP.t - 100 || seg[i - 1].t > endP.t + 100) continue;
+      if (Math.abs(seg[i].y - seg[i - 1].y) > maxJumpPx) return null;
+    }
+    const meanVel = this.pixelsToMeters(startP.y - endP.y) / durationSec;
+    let peakVel = meanVel;
+    for (let i = s; i <= e; i++) peakVel = Math.max(peakVel, vel[i]);
+    const romCm = Math.round(this.pixelsToMeters(pos[botIdx] - pos[topIdx]) * 100);
+    this.concentricStartTime = startP.t;
+    return { meanVel, peakVel, romCm, durationSec };
+  }
+  registerRep(rawMeanVel, rawPeakVel, romCm, durationSec, timestamp) {
+    var _a, _b;
+    const vm = Math.min(2.8, Math.max(0.05, Number(rawMeanVel.toFixed(2))));
+    const vp = Math.min(3.5, Math.max(vm, Number(rawPeakVel.toFixed(2))));
+    if (vm > this.bestMeanVel) {
+      this.bestMeanVel = vm;
+    }
+    const lossPct = this.bestMeanVel > 0 ? Math.max(0, Math.round((this.bestMeanVel - vm) / this.bestMeanVel * 100)) : 0;
+    const rep = {
+      repNumber: this.currentReps.length + 1,
+      meanVel: vm,
+      peakVel: vp,
+      romCm,
+      lossPct,
+      durationSec: Number(durationSec.toFixed(2)),
+      timestamp
+    };
+    this.currentReps.push(rep);
+    const isFatigue = lossPct >= this.config.fatigueThreshold;
+    (_b = (_a = this.callbacks).onRepCompleted) == null ? void 0 : _b.call(_a, rep, isFatigue);
+  }
+  // --------------------------------------------------------------------------
+  // 4. CONTROL DE SÈRIE (START / STOP)
+  // --------------------------------------------------------------------------
+  startSet() {
+    this.isRecording = true;
+    this.phase = "IDLE";
+    this.topY = this.smoothedY;
+    this.bottomY = this.smoothedY;
+    this.idleLowY = this.smoothedY;
+    this.idleLowTime = this.prevTime;
+    this.lastRepEndTime = 0;
+    this.concentricStartTime = 0;
+    this.concentricSamples = [];
+    this.currentReps = [];
+    this.bestMeanVel = 0;
+  }
+  stopSet(exercise, weightKg) {
+    this.isRecording = false;
+    if (this.currentReps.length === 0) return null;
+    const bestMeanVel = Math.max(...this.currentReps.map((r) => r.meanVel));
+    const velocityLossPct = this.currentReps[this.currentReps.length - 1].lossPct;
+    const avgRomCm = Math.round(
+      this.currentReps.reduce((acc, r) => acc + r.romCm, 0) / this.currentReps.length
+    );
+    return {
+      id: Date.now(),
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      exercise,
+      weightKg,
+      bestMeanVel,
+      velocityLossPct,
+      avgRomCm,
+      reps: [...this.currentReps]
+    };
+  }
+  // --------------------------------------------------------------------------
+  // 5. PERFIL CÀRREGA-VELOCITAT I ESTIMACIÓ 1RM (REGRESSIÓ LINEAL)
+  // --------------------------------------------------------------------------
+  /**
+   * Calcula el 1RM estimat a partir de l'historial de sèries d'un exercici
+   * mitjançant regressió lineal (assumint V1RM = 0.30 m/s per defecte).
+   */
+  static estimate1RM(sets, exerciseName, v1rmThreshold = 0.3) {
+    const bestByLoad = {};
+    sets.forEach((set) => {
+      if (set.exercise === exerciseName && set.weightKg > 0) {
+        if (!bestByLoad[set.weightKg] || set.bestMeanVel > bestByLoad[set.weightKg]) {
+          bestByLoad[set.weightKg] = set.bestMeanVel;
+        }
+      }
+    });
+    const points = Object.keys(bestByLoad).map((kg) => ({ kg: parseFloat(kg), vel: bestByLoad[parseFloat(kg)] })).sort((a, b) => a.kg - b.kg);
+    if (points.length < 2) {
+      return { estimated1RM: null, slope: 0, intercept: 0, points };
+    }
+    const n = points.length;
+    const sumX = points.reduce((s, p) => s + p.kg, 0);
+    const sumY = points.reduce((s, p) => s + p.vel, 0);
+    const sumXY = points.reduce((s, p) => s + p.kg * p.vel, 0);
+    const sumXX = points.reduce((s, p) => s + p.kg * p.kg, 0);
+    const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+    const intercept = (sumY - slope * sumX) / n;
+    if (slope >= -5e-4) {
+      return { estimated1RM: null, slope, intercept, points };
+    }
+    const raw1RM = (v1rmThreshold - intercept) / slope;
+    const estimated1RM = raw1RM > 0 && raw1RM < 600 ? Number(raw1RM.toFixed(1)) : null;
+    return { estimated1RM, slope, intercept, points };
+  }
+}
+
+
+/* Simulador de trayectoria de barra */
+function buildConcentricProfile(dip, n = 400) {
+  const disp = new Float64Array(n + 1);
+  let acc = 0;
+  for (let i = 1; i <= n; i++) {
+    const u = (i - 0.5) / n;
+    const v = Math.sin(Math.PI * u) * (1 - dip * Math.exp(-(((u - 0.4) / 0.09) ** 2)));
+    acc += Math.max(0, v);
+    disp[i] = acc;
+  }
+  for (let i = 0; i <= n; i++) disp[i] /= acc;
+  return disp;
+}
+function sampleProfile(profile, u) {
+  const n = profile.length - 1;
+  const f = Math.min(Math.max(u, 0), 1) * n;
+  const i = Math.floor(f);
+  if (i >= n) return 1;
+  return profile[i] + (profile[i + 1] - profile[i]) * (f - i);
+}
+function createBarTrajectory(reps, opts) {
+  var _a, _b, _c, _d, _e, _f, _g;
+  const segs = [];
+  let t = (_a = opts.leadInSec) != null ? _a : 1;
+  const top = opts.topYPx;
+  segs.push({ t0: 0, t1: t, y: () => top });
+  for (const r of reps) {
+    const romPx = r.romM / opts.metersPerPx;
+    const bottom = top + romPx;
+    const ecc = (_b = r.eccentricSec) != null ? _b : 1.2;
+    const pb = (_c = r.pauseBottomSec) != null ? _c : 0.15;
+    const pt = (_d = r.pauseTopSec) != null ? _d : 0.8;
+    const conc = r.romM / r.meanVel;
+    const prof = buildConcentricProfile((_e = r.stickingDip) != null ? _e : 0);
+    const a = t;
+    segs.push({ t0: a, t1: a + ecc, y: (x) => top + romPx * (1 - Math.cos(Math.PI * ((x - a) / ecc))) / 2 });
+    t += ecc;
+    const b = t;
+    segs.push({ t0: b, t1: b + pb, y: () => bottom });
+    t += pb;
+    const c = t;
+    segs.push({ t0: c, t1: c + conc, y: (x) => bottom - romPx * sampleProfile(prof, (x - c) / conc) });
+    t += conc;
+    const d = t;
+    segs.push({ t0: d, t1: d + pt, y: () => top });
+    t += pt;
+  }
+  const total = t;
+  let s = ((_f = opts.seed) != null ? _f : 42) >>> 0;
+  const rnd = () => (s = s * 1664525 + 1013904223 >>> 0) / 4294967296;
+  const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const noise = (_g = opts.noisePx) != null ? _g : 0;
+  const yAt = (time) => {
+    var _a2;
+    const seg = (_a2 = segs.find((g) => time >= g.t0 && time < g.t1)) != null ? _a2 : segs[segs.length - 1];
+    const y = time >= total ? top : seg.y(time);
+    return noise > 0 ? y + gauss() * noise : y;
+  };
+  return { yAt, totalSec: total };
+}
+
+
+/* =====================================================================
+ * Datos: ejercicios, zonas y velocidades
+ * ===================================================================== */
+const EXERCISES = {
+  'Sentadilla': {
+    mvt: 0.28, verified: true,
+    // %1RM = a·VM² + b·VM + c  (velocidad media) — Martínez-Cava et al. 2019, sentadilla completa
+    eq: { a: -12.266, b: -82.567, c: 124.75 },
+    source: 'Ecuación en velocidad media: Martínez-Cava et al., J Sports Sci 2019 (sentadilla completa).'
+  },
+  'Press Banca': {
+    mvt: 0.17, verified: false,
+    // Orientativo: puntos %1RM→VM aproximados (literatura en MPV, no verificada en VM)
+    table: [[40, 1.10], [50, 0.95], [60, 0.80], [70, 0.65], [80, 0.50], [90, 0.35], [100, 0.17]],
+    source: 'Orientativo: no hay ecuación verificada en velocidad media para press banca. Usa tu perfil (3 cargas) para valores propios.'
+  },
+  'Peso Muerto': {
+    mvt: 0.24, verified: true,
+    eq: { a: 3.129, b: -82.178, c: 120.38 },
+    source: 'Ecuación en velocidad media: Morán-Navarro et al., Eur J Sport Sci 2021.'
+  },
+  'Remo/Dominadas': {
+    mvt: 0.40, verified: false,
+    table: [[40, 1.30], [50, 1.15], [60, 1.00], [70, 0.85], [80, 0.70], [90, 0.55], [100, 0.40]],
+    source: 'Orientativo (sin fuente verificada). Remo y dominadas tienen velocidades distintas entre sí; en dominadas sigue un marcador en el cuerpo y registra tu perfil propio.'
+  }
+};
+
+const GOALS = {
+  libre:    { name: 'Libre', pct: null, vl: 20, reps: '—', rest: '—', cue: 'Sin objetivo: solo medición.' },
+  potencia: { name: 'Potencia', short: 'Potencia', cls: 'z-potencia', pct: [40, 60], vl: 10, reps: '3–6', rest: '2–3 min', cue: 'Máxima intención en cada repetición. Corta antes de frenar.' },
+  fm:       { name: 'Fuerza Máxima', short: 'FM', cls: 'z-fm', pct: [80, 90], vl: 15, reps: '2–5', rest: '3–5 min', cue: 'Carga alta, pocas repeticiones, todas a máxima velocidad posible.' },
+  hip:      { name: 'Hipertrofia', short: 'Hipertrofia', cls: 'z-hip', pct: [65, 80], vl: 25, reps: '6–12', rest: '1,5–2 min', cue: 'Carga moderada y más fatiga acumulada, sin llegar al fallo.' }
+};
+const GOAL_ORDER = ['potencia', 'fm', 'hip'];
+
+/** VM (m/s) para un %1RM según la ecuación o tabla del ejercicio. */
+function popVelocity(exName, pct) {
+  const ex = EXERCISES[exName];
+  if (ex.eq) {
+    const { a, b, c } = ex.eq;
+    const load = (v) => a * v * v + b * v + c;
+    let lo = 0, hi = 2;
+    for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (load(m) > pct) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  const t = ex.table, p = Math.min(100, Math.max(t[0][0], pct));
+  for (let i = 1; i < t.length; i++) {
+    if (p <= t[i][0]) { const [p0, v0] = t[i - 1], [p1, v1] = t[i]; return v0 + (v1 - v0) * (p - p0) / (p1 - p0); }
+  }
+  return t[t.length - 1][1];
+}
+
+/** Zona de velocidad para un objetivo: del perfil propio si existe, si no de la ecuación/tabla. */
+function zoneFor(exName, goalId) {
+  const g = GOALS[goalId];
+  if (!g || !g.pct) return null;
+  const prof = profileFor(exName);
+  if (prof.oneRM) {
+    const v = (pct) => prof.intercept + prof.slope * (pct / 100) * prof.oneRM;
+    return { vLow: v(g.pct[1]), vHigh: v(g.pct[0]), kg: [round25(g.pct[0] / 100 * prof.oneRM), round25(g.pct[1] / 100 * prof.oneRM)], src: 'perfil' };
+  }
+  return { vLow: popVelocity(exName, g.pct[1]), vHigh: popVelocity(exName, g.pct[0]), kg: null, src: EXERCISES[exName].verified ? 'ecuacion' : 'orientativo' };
+}
+const round25 = (kg) => Math.round(kg / 2.5) * 2.5;
+
+/* =====================================================================
+ * Almacenamiento
+ * ===================================================================== */
+const SETS_KEY = 'kinetixvbt.sets.v1', PREFS_KEY = 'kinetixvbt.prefs.v1';
+function readLS(key, fallback) { try { const r = localStorage.getItem(key); return r ? JSON.parse(r) : fallback; } catch (e) { return fallback; } }
+function writeLS(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { toast('No se pudo guardar en este navegador.'); } }
+
+const S = {
+  view: 'rec',
+  sets: readLS(SETS_KEY, []),
+  prefs: Object.assign({ exercise: 'Sentadilla', kg: 60, goal: 'libre', src: 'camera', voice: true, radius: 65, diam: 45, histEx: 'Sentadilla', days: 21, incSim: false }, readLS(PREFS_KEY, {})),
+  recording: false, reps: [], cutAnnounced: false, locked: false, lastImage: null,
+  box: { w: 360, h: 270 }, telemetry: null, fps: 0, camInfo: '', stream: null, sim: null, loopIds: { cam: 0, sim: 0, draw: 0 }
+};
+if (!EXERCISES[S.prefs.exercise]) S.prefs.exercise = 'Sentadilla';
+if (!EXERCISES[S.prefs.histEx]) S.prefs.histEx = 'Sentadilla';
+if (!GOALS[S.prefs.goal]) S.prefs.goal = 'libre';
+const savePrefs = () => writeLS(PREFS_KEY, S.prefs);
+const saveSets = () => writeLS(SETS_KEY, S.sets);
+
+/* =====================================================================
+ * Utilidades DOM
+ * ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f2 = (n) => Number(n).toFixed(2);
+let toastTimer = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 3200); }
+const isToday = (iso) => { const d = new Date(iso), n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); };
+
+/* =====================================================================
+ * Voz
+ * ===================================================================== */
+let esVoice = null;
+function pickVoice() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices();
+  esVoice = vs.find((v) => v.lang === 'es-ES') || vs.find((v) => v.lang && v.lang.startsWith('es')) || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function speak(text, interrupt) {
+  if (!S.prefs.voice || !('speechSynthesis' in window)) return;
+  if (interrupt) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'es-ES'; if (esVoice) u.voice = esVoice; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+/** iOS solo permite voz tras un gesto del usuario: se "desbloquea" al pulsar Iniciar. */
+function unlockVoice() { if (S.prefs.voice && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } }
+const sayVel = (v) => f2(v).replace('.', ',');
+
+/* =====================================================================
+ * Motor
+ * ===================================================================== */
+const engine = new KinetixVBTEngine(
+  { plateRadiusPx: S.prefs.radius, plateDiameterCm: S.prefs.diam, fatigueThreshold: GOALS[S.prefs.goal].vl },
+  { onFrameProcessed: (t) => { S.telemetry = t; }, onRepCompleted: onRep }
+);
+
+function currentZone() { return zoneFor(S.prefs.exercise, S.prefs.goal); }
+
+/** Clasifica una repetición: en zona, demasiado rápida, lenta o cortar serie. */
+function classifyRep(rep) {
+  const g = GOALS[S.prefs.goal];
+  if (rep.lossPct >= g.vl) return 'cortar';
+  const z = currentZone();
+  if (!z) return null;
+  const tol = 0.02;
+  if (rep.meanVel > z.vHigh + tol) return 'rapida';
+  if (rep.meanVel < z.vLow - tol) return 'lenta';
+  return 'zona';
+}
+const STATUS_TXT = { zona: 'En zona', rapida: 'Demasiado rápida', lenta: 'Lenta', cortar: 'Corta la serie' };
+
+function onRep(rep) {
+  rep.zone = classifyRep(rep);
+  S.reps.push(rep);
+  const g = GOALS[S.prefs.goal];
+  let msg = sayVel(rep.meanVel);
+  if (rep.lossPct >= g.vl && !S.cutAnnounced) {
+    S.cutAnnounced = true;
+    msg += `. Pérdida del ${rep.lossPct} por ciento. Corta la serie.`;
+    navigator.vibrate && navigator.vibrate([150, 80, 150]);
+  } else if (rep.zone === 'rapida' && rep.repNumber === 1) msg += '. Rápida, sube carga';
+  else if (rep.zone === 'lenta' && rep.repNumber === 1) msg += '. Lenta, baja carga';
+  speak(msg, true);
+  renderLiveMetrics();
+  renderRepTable();
+}
+
+/* =====================================================================
+ * Cámara (60 fps escalonado) y seguimiento
+ * ===================================================================== */
+const PROC_W = 180;
+const procCanvas = document.createElement('canvas');
+const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+
+async function openCamera60() {
+  const base = { facingMode: { ideal: 'environment' } };
+  const attempts = [
+    Object.assign({}, base, { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { exact: 60 } }),
+    Object.assign({}, base, { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { exact: 60 } }),
+    Object.assign({}, base, { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } })
+  ];
+  let last = null;
+  for (const video of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+      const st = stream.getVideoTracks()[0].getSettings();
+      return { stream, info: `${st.width || '?'}×${st.height || '?'} @ ${Math.round(st.frameRate || 0) || '?'} fps` };
+    } catch (e) {
+      last = e;
+      if (e.name !== 'OverconstrainedError' && e.name !== 'ConstraintNotSatisfiedError') throw e;
+    }
+  }
+  throw last;
+}
+
+function fitBox(aspect) {
+  const maxW = $('live-wrap').clientWidth || 360;
+  const maxH = Math.max(220, window.innerHeight * 0.42);
+  let w = maxW, h = w / aspect;
+  if (h > maxH) { h = maxH; w = h * aspect; }
+  S.box = { w: Math.round(w), h: Math.round(h) };
+  const live = $('live'); live.style.width = S.box.w + 'px'; live.style.height = S.box.h + 'px';
+}
+
+async function startCamera() {
+  stopSources();
+  const video = $('video');
+  video.hidden = false;
+  S.locked = false; updateHint();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('hint').textContent = 'Este navegador no permite usar la cámara. Usa el Modo Simulador.';
+    return;
+  }
+  try {
+    const { stream, info } = await openCamera60();
+    if (S.prefs.src !== 'camera') { stream.getTracks().forEach((t) => t.stop()); return; }
+    S.stream = stream; S.camInfo = info;
+    video.srcObject = stream;
+    await video.play();
+    fitBox(video.videoWidth / video.videoHeight);
+    let frames = 0, t0 = performance.now();
+    const onFrame = (ts) => {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if (!vw || !vh) return;
+      const ph = Math.round(PROC_W * vh / vw);
+      if (procCanvas.width !== PROC_W || procCanvas.height !== ph) { procCanvas.width = PROC_W; procCanvas.height = ph; }
+      procCtx.drawImage(video, 0, 0, PROC_W, ph);
+      const img = procCtx.getImageData(0, 0, PROC_W, ph);
+      S.lastImage = img;
+      engine.processVideoFrame(img, S.box.w, S.box.h, ts);
+      frames++;
+      const now = performance.now();
+      if (now - t0 >= 1000) { S.fps = Math.round(frames * 1000 / (now - t0)); frames = 0; t0 = now; renderFps(); }
+    };
+    if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+      const loop = () => { if (!S.stream) return; video.requestVideoFrameCallback((now, meta) => { onFrame((meta && (meta.captureTime || meta.expectedDisplayTime)) || now); loop(); }); };
+      loop();
+    } else {
+      const loop = () => { if (!S.stream) return; onFrame(performance.now()); S.loopIds.cam = requestAnimationFrame(loop); };
+      loop();
+    }
+  } catch (e) {
+    $('hint').textContent = 'No se pudo abrir la cámara (' + (e && e.message ? e.message : e) + '). Usa el Modo Simulador.';
+  }
+}
+
+function stopSources() {
+  if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; }
+  cancelAnimationFrame(S.loopIds.cam); cancelAnimationFrame(S.loopIds.sim);
+  S.sim = null;
+}
+
+/** Toque sobre el vídeo: fija el punto y toma su color para el seguimiento. */
+function onLiveTap(e) {
+  if (S.prefs.src !== 'camera') return;
+  const r = $('live').getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const img = S.lastImage;
+  if (!img) { showTopHint('La cámara aún no está lista. Vuelve a tocar en un segundo.'); return; }
+  const px = Math.round(x / S.box.w * img.width), py = Math.round(y / S.box.h * img.height);
+  let rr = 0, gg = 0, bb = 0, n = 0;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const sx = px + dx, sy = py + dy;
+    if (sx < 0 || sy < 0 || sx >= img.width || sy >= img.height) continue;
+    const i = (sy * img.width + sx) * 4; rr += img.data[i]; gg += img.data[i + 1]; bb += img.data[i + 2]; n++;
+  }
+  if (!n) return;
+  const color = { r: rr / n, g: gg / n, b: bb / n };
+  const sat = Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
+  showTopHint(sat < 45 ? 'Color poco distintivo: pega una pegatina de color vivo en el extremo de la barra o el disco.' : '');
+  engine.lockTarget(x, y, color);
+  S.locked = true; updateHint(); renderControls();
+}
+function showTopHint(msg) { const h = $('hint-top'); h.textContent = msg; h.hidden = !msg; }
+function updateHint() {
+  const h = $('hint');
+  if (S.prefs.src === 'sim') { h.hidden = true; return; }
+  h.hidden = S.locked;
+  if (!S.locked) h.textContent = 'Toca el extremo de la barra o el disco para fijar el seguimiento';
+}
+
+/* =====================================================================
+ * Modo Simulador: serie realista con excéntrica/concéntrica, fatiga y pérdida
+ * ===================================================================== */
+const SIM_1RM = 100; // 1RM simulado (kg)
+function buildSimSet() {
+  const ex = S.prefs.exercise;
+  const pct = Math.min(98, Math.max(20, S.prefs.kg / SIM_1RM * 100));
+  const v0 = popVelocity(ex, pct);
+  const maxReps = Math.max(1, Math.round(30 - pct * 0.27)); // más carga → menos repeticiones posibles
+  const reps = [];
+  for (let i = 0; i < Math.min(maxReps, 12); i++) {
+    const fatigue = 0.035 * i + 0.006 * i * i;   // pérdida progresiva y acelerada
+    const v = Math.max(EXERCISES[ex].mvt, v0 * (1 - fatigue));
+    reps.push({ meanVel: v, romM: ex === 'Peso Muerto' ? 0.45 : 0.5, eccentricSec: 1.1 + 0.05 * i, pauseTopSec: 0.7 + 0.08 * i });
+  }
+  const mpp = (S.prefs.diam / 100) / (S.prefs.radius * 2);
+  const top = S.box.h * 0.22;
+  return createBarTrajectory(reps, { topYPx: top, metersPerPx: mpp, leadInSec: 0.8, noisePx: 1 });
+}
+function startSimLoop() {
+  stopSources();
+  $('video').hidden = true;
+  fitBox(3 / 4);
+  S.locked = true; updateHint(); showTopHint('');
+  let frames = 0, t0 = performance.now();
+  const loop = () => {
+    const now = performance.now();
+    const y = S.sim ? S.sim.traj.yAt((now - S.sim.t0) / 1000) : S.box.h * 0.22 + (Math.random() - 0.5) * 2;
+    engine.feedExternalCoordinates(S.box.w / 2, y, now);
+    frames++;
+    if (now - t0 >= 1000) { S.fps = Math.round(frames * 1000 / (now - t0)); frames = 0; t0 = now; renderFps(); }
+    S.loopIds.sim = requestAnimationFrame(loop);
+  };
+  S.loopIds.sim = requestAnimationFrame(loop);
+}
+
+/* =====================================================================
+ * Capa de dibujo: vídeo simulado, trayectoria, calibrador
+ * ===================================================================== */
+function drawLoop() {
+  const c = $('overlay'), dpr = window.devicePixelRatio || 1, { w, h } = S.box;
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const t = S.telemetry, r = S.prefs.radius, sim = S.prefs.src === 'sim';
+  if (sim && t) {
+    ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#5a5a5a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, t.position.y); ctx.lineTo(w, t.position.y); ctx.stroke();
+    ctx.fillStyle = '#2b2b2b'; ctx.beginPath(); ctx.arc(t.position.x, t.position.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e24d8b'; ctx.beginPath(); ctx.arc(t.position.x, t.position.y, r * 0.18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9c9c9c'; ctx.font = '12px system-ui'; ctx.fillText('MODO SIMULADOR', 10, 18);
+  }
+  if (t && (S.locked || sim)) {
+    const tr = t.trail;
+    ctx.lineWidth = 2;
+    for (let i = 1; i < tr.length; i++) {
+      ctx.strokeStyle = tr[i].vel > 0.05 ? '#2fbf4a' : tr[i].vel < -0.05 ? '#e76624' : '#9c9c9c';
+      ctx.globalAlpha = 0.25 + 0.75 * i / tr.length;
+      ctx.beginPath(); ctx.moveTo(tr[i - 1].x, tr[i - 1].y); ctx.lineTo(tr[i].x, tr[i].y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Calibrador visual: círculo del disco de 45 cm
+    ctx.setLineDash([6, 5]); ctx.strokeStyle = t.trackingLost ? '#eb6263' : '#338ced'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(t.position.x, t.position.y, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#9c9c9c'; ctx.font = '11px system-ui';
+    ctx.fillText(`${S.prefs.diam} cm`, t.position.x + r * 0.72, t.position.y - r * 0.72);
+    ctx.fillStyle = t.trackingLost ? '#eb6263' : '#338ced';
+    ctx.beginPath(); ctx.arc(t.position.x, t.position.y, 4, 0, Math.PI * 2); ctx.fill();
+  }
+  S.loopIds.draw = requestAnimationFrame(drawLoop);
+}
+
+/* =====================================================================
+ * Control de serie
+ * ===================================================================== */
+function startSet() {
+  if (S.prefs.src === 'camera' && !S.locked) { toast('Primero toca el punto a seguir en el vídeo.'); return; }
+  unlockVoice();
+  S.reps = []; S.cutAnnounced = false; S.recording = true;
+  engine.config.fatigueThreshold = GOALS[S.prefs.goal].vl;
+  engine.startSet();
+  if (S.prefs.src === 'sim') S.sim = { traj: buildSimSet(), t0: performance.now() };
+  renderControls(); renderLiveMetrics(); renderRepTable();
+}
+function finishSet(save) {
+  const rec = engine.stopSet(S.prefs.exercise, Number(S.prefs.kg) || 0);
+  S.recording = false; S.sim = null;
+  if (save) {
+    if (!rec) toast('No se detectó ninguna repetición válida: la serie no se ha guardado.');
+    else {
+      S.sets.push(Object.assign({}, rec, {
+        goal: S.prefs.goal,
+        source: S.prefs.src === 'sim' ? 'simulator' : 'camera',
+        reps: rec.reps.map((r, i) => Object.assign({}, r, { zone: (S.reps[i] && S.reps[i].zone) || null }))
+      }));
+      saveSets();
+      toast(`Serie guardada: ${rec.reps.length} reps · mejor VM ${f2(rec.bestMeanVel)} m/s · pérdida ${rec.velocityLossPct} %`);
+      speak(`Serie guardada. ${rec.reps.length} repeticiones.`, false);
+    }
+  }
+  renderControls(); renderTodaySets(); renderHistory();
+}
+
+/* =====================================================================
+ * Perfil carga-velocidad y 1RM
+ * ===================================================================== */
+function eligibleSets(exName) {
+  const since = Date.now() - S.prefs.days * 86400000;
+  return S.sets.filter((s) => s.exercise === exName && new Date(s.timestamp).getTime() >= since && (S.prefs.incSim || s.source !== 'simulator'));
+}
+function profileFor(exName) {
+  const sets = eligibleSets(exName);
+  const r = KinetixVBTEngine.estimate1RM(sets, exName, EXERCISES[exName].mvt);
+  let r2 = null;
+  if (r.points.length >= 2 && r.slope !== 0) {
+    const mean = r.points.reduce((a, p) => a + p.vel, 0) / r.points.length;
+    const ssT = r.points.reduce((a, p) => a + (p.vel - mean) ** 2, 0);
+    const ssR = r.points.reduce((a, p) => a + (p.vel - (r.intercept + r.slope * p.kg)) ** 2, 0);
+    r2 = ssT > 0 ? 1 - ssR / ssT : null;
+  }
+  const enough = r.points.length >= 3 && r.slope < -0.0005 && r.estimated1RM !== null;
+  return { points: r.points, slope: r.slope, intercept: r.intercept, r2, oneRM: enough ? r.estimated1RM : null };
+}
+
+/* =====================================================================
+ * Exportación
+ * ===================================================================== */
+async function shareOrDownload(name, mime, text) {
+  const blob = new Blob([text], { type: mime });
+  try {
+    const file = new File([blob], name, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => new Date().toISOString().slice(0, 10);
+function exportJSON() {
+  if (!S.sets.length) { toast('No hay series para exportar.'); return; }
+  shareOrDownload(`kinetix-vbt-${stamp()}.json`, 'application/json', JSON.stringify(S.sets, null, 2));
+}
+function exportCSV() {
+  if (!S.sets.length) { toast('No hay series para exportar.'); return; }
+  const q = (v) => { const s = String(v == null ? '' : v); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const head = ['fecha', 'ejercicio', 'carga_kg', 'objetivo', 'fuente', 'serie_id', 'rep', 'vm_ms', 'vp_ms', 'rom_cm', 'perdida_pct', 'duracion_s', 'zona'];
+  const rows = [head.join(',')];
+  for (const s of S.sets) for (const r of s.reps) {
+    rows.push([s.timestamp, s.exercise, s.weightKg, GOALS[s.goal] ? GOALS[s.goal].name : '', s.source, s.id, r.repNumber, f2(r.meanVel), f2(r.peakVel), r.romCm, r.lossPct, r.durationSec, r.zone ? STATUS_TXT[r.zone] : ''].map(q).join(','));
+  }
+  shareOrDownload(`kinetix-vbt-${stamp()}.csv`, 'text/csv', rows.join('\n'));
+}
+
+/* =====================================================================
+ * Render
+ * ===================================================================== */
+function fillSelect(el, options, value) {
+  el.innerHTML = options.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  el.value = value;
+}
+function renderControls() {
+  const rec = S.recording;
+  $('btn-start').hidden = rec; $('btn-stop').hidden = !rec; $('btn-discard').hidden = !rec;
+  $('btn-start').disabled = S.prefs.src === 'camera' && !S.locked;
+  ['sel-ex', 'in-kg', 'sel-goal', 'sel-src', 'rng-rad', 'in-diam'].forEach((id) => ($(id).disabled = rec));
+  document.querySelectorAll('.tab').forEach((b) => (b.disabled = rec && b.dataset.view !== 'rec'));
+  $('rad-val').textContent = S.prefs.radius;
+  $('calib-sum').textContent = `· 1 px ≈ ${(S.prefs.diam * 10 / (S.prefs.radius * 2)).toFixed(1)} mm`;
+  renderTargetCard();
+}
+function renderFps() {
+  $('fps-info').textContent = `${S.fps} fps` + (S.prefs.src === 'camera' && S.camInfo ? ` · cámara ${S.camInfo}` : '') +
+    (S.prefs.src === 'camera' && S.fps && S.fps < 50 ? ' · <50 fps: las reps rápidas pueden salir más lentas' : '');
+}
+function renderTargetCard() {
+  const card = $('target-card'), g = GOALS[S.prefs.goal];
+  if (!g.pct) { card.hidden = true; return; }
+  const z = currentZone();
+  card.hidden = false;
+  const srcTxt = z.src === 'perfil' ? 'tu perfil carga-velocidad' : z.src === 'ecuacion' ? 'ecuación publicada' : 'valor orientativo (sin fuente verificada)';
+  card.innerHTML =
+    `<p><b>${esc(g.name)}</b> · VM objetivo <b>${f2(z.vLow)}–${f2(z.vHigh)} m/s</b> · ${g.pct[0]}–${g.pct[1]} % 1RM</p>` +
+    `<p>Corta la serie al <b>${g.vl} %</b> de pérdida · ${esc(g.reps)} reps · descanso ${esc(g.rest)}` +
+    (z.kg ? ` · carga sugerida <b>${z.kg[0]}–${z.kg[1]} kg</b>` : '') + `</p>` +
+    `<p class="muted small">Fuente: ${srcTxt}. ${esc(g.cue)}</p>`;
+}
+function renderLiveMetrics() {
+  const last = S.reps[S.reps.length - 1];
+  $('m-reps').textContent = S.reps.length;
+  $('m-vm').innerHTML = (last ? f2(last.meanVel) : '—') + '<small> m/s</small>';
+  $('m-vp').innerHTML = (last ? f2(last.peakVel) : '—') + '<small> m/s</small>';
+  $('m-rom').innerHTML = (last ? last.romCm : '—') + '<small> cm</small>';
+  $('m-loss').innerHTML = (last ? last.lossPct : '—') + '<small> %</small>';
+  const cut = last && last.zone === 'cortar';
+  $('m-loss-box').classList.toggle('alert', !!cut || (last && last.lossPct >= GOALS[S.prefs.goal].vl));
+  const st = $('rep-status');
+  if (!last) { st.textContent = ''; st.className = 'status'; return; }
+  const z = currentZone();
+  let txt;
+  if (last.zone === 'cortar') txt = `⛔ Pérdida del ${last.lossPct} % (umbral ${GOALS[S.prefs.goal].vl} %): corta la serie.`;
+  else if (last.zone === 'zona') txt = `✓ Rep ${last.repNumber} en zona (${f2(last.meanVel)} m/s).`;
+  else if (last.zone === 'rapida') txt = `↑ Rep ${last.repNumber} demasiado rápida (${f2(last.meanVel)} > ${f2(z.vHigh)} m/s)` + (last.repNumber === 1 ? ': sube la carga.' : '.');
+  else if (last.zone === 'lenta') txt = `↓ Rep ${last.repNumber} lenta (${f2(last.meanVel)} < ${f2(z.vLow)} m/s)` + (last.repNumber === 1 ? ': baja la carga.' : '.');
+  else txt = `Rep ${last.repNumber}: ${f2(last.meanVel)} m/s.`;
+  st.textContent = txt; st.className = 'status' + (last.zone ? ' st-' + last.zone : '');
+}
+function renderRepTable() {
+  const t = $('rep-table');
+  t.hidden = !S.reps.length;
+  t.querySelector('tbody').innerHTML = S.reps.map((r) =>
+    `<tr><td>${r.repNumber}</td><td>${f2(r.meanVel)}</td><td>${f2(r.peakVel)}</td><td>${r.romCm} cm</td><td>${r.lossPct} %</td>` +
+    `<td>${r.zone ? `<span class="badge st-${r.zone}">${STATUS_TXT[r.zone]}</span>` : '—'}</td></tr>`).join('');
+}
+function renderTodaySets() {
+  const el = $('today-sets');
+  const today = S.sets.filter((s) => isToday(s.timestamp)).slice().reverse();
+  if (!today.length) { el.innerHTML = '<p class="muted small">Todavía no has guardado series hoy.</p>'; return; }
+  el.innerHTML = '<div class="scroll"><table><thead><tr><th>Hora</th><th>Ejercicio</th><th>Carga</th><th>Objetivo</th><th>Reps</th><th>Mejor VM</th><th>Pérdida</th></tr></thead><tbody>' +
+    today.map((s) => `<tr><td>${new Date(s.timestamp).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</td>` +
+      `<td>${esc(s.exercise)}${s.source === 'simulator' ? ' <span class="muted small">(sim.)</span>' : ''}</td><td>${esc(s.weightKg)} kg</td>` +
+      `<td>${esc(GOALS[s.goal] ? GOALS[s.goal].name : '—')}</td><td>${s.reps.length}</td><td>${f2(s.bestMeanVel)}</td><td>${s.velocityLossPct} %</td></tr>`).join('') +
+    '</tbody></table></div>';
+}
+function renderZones() {
+  const ex = $('sel-zone-ex').value;
+  const info = EXERCISES[ex];
+  const prof = profileFor(ex);
+  $('zone-source').innerHTML = prof.oneRM
+    ? `Velocidades calculadas con <b>tu perfil</b> (1RM estimado ${prof.oneRM} kg). Ecuación general: ${esc(info.source)}`
+    : esc(info.source);
+  $('zone-source').style.borderLeftColor = prof.oneRM || info.verified ? 'var(--good)' : 'var(--warn)';
+  $('zone-cards').innerHTML = GOAL_ORDER.map((id) => {
+    const g = GOALS[id], z = zoneFor(ex, id);
+    return `<div class="zcard ${g.cls}"><h3>${esc(g.name)}</h3><div class="v">${f2(z.vLow)}–${f2(z.vHigh)} <span class="small muted">m/s</span></div>` +
+      `<p>${g.pct[0]}–${g.pct[1]} % 1RM${z.kg ? ` · <b>${z.kg[0]}–${z.kg[1]} kg</b>` : ''}</p><p>Corte por pérdida: <b>${g.vl} %</b></p>` +
+      `<p>${esc(g.reps)} reps · descanso ${esc(g.rest)}</p><p class="muted small">${esc(g.cue)}</p>` +
+      `<button class="link" data-use-goal="${id}">Usar en Grabar →</button></div>`;
+  }).join('');
+  $('zone-table').querySelector('tbody').innerHTML = Object.keys(EXERCISES).map((exName) => `<tr><th colspan="4" class="grp">${esc(exName)}</th></tr>` + GOAL_ORDER.map((id) => {
+    const g = GOALS[id], z = zoneFor(exName, id);
+    const tag = z.src === 'perfil' ? ' <span class="badge st-zona">perfil</span>' : z.src === 'orientativo' ? ' <span class="badge st-lenta">orientativo</span>' : '';
+    return `<tr><td>${esc(g.short)}</td><td class="nw">${f2(z.vLow)}–${f2(z.vHigh)}${tag}</td><td class="nw">${g.pct[0]}–${g.pct[1]} %</td><td class="nw">${g.vl} %</td></tr>`;
+  }).join('')).join('');
+}
+function renderChart(prof, exName) {
+  const el = $('chart');
+  const pts = prof.points;
+  if (!pts.length) { el.innerHTML = '<p class="muted small">No hay series de este ejercicio en la ventana elegida.</p>'; return; }
+  const mvt = EXERCISES[exName].mvt;
+  const W = 340, H = 220, L = 42, R = 14, T = 12, B = 34;
+  const maxKg = Math.max(10, ...pts.map((p) => p.kg), prof.oneRM || 0) * 1.08;
+  const maxV = Math.max(1, ...pts.map((p) => p.vel)) * 1.1;
+  const x = (kg) => L + kg / maxKg * (W - L - R), y = (v) => T + (1 - v / maxV) * (H - T - B);
+  const kStep = [5, 10, 20, 25, 50, 100].find((c) => maxKg / c <= 6) || 100;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva carga-velocidad de ${esc(exName)}">`;
+  for (let v = 0; v <= maxV + 1e-9; v += 0.25) svg += `<line class="grid-l" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toFixed(2)}</text>`;
+  for (let k = 0; k <= maxKg; k += kStep) svg += `<text class="tick" x="${x(k)}" y="${H - B + 15}" text-anchor="middle">${k}</text>`;
+  svg += `<text class="tick" x="${(L + W - R) / 2}" y="${H - 4}" text-anchor="middle">Carga (kg)</text><text class="tick" x="6" y="${T + 6}">m/s</text>`;
+  svg += `<line class="mvt" x1="${L}" x2="${W - R}" y1="${y(mvt)}" y2="${y(mvt)}"/><text class="tick" x="${L + 4}" y="${y(mvt) - 5}">VM en 1RM ${f2(mvt)} m/s</text>`;
+  if (pts.length >= 2 && prof.slope < 0) {
+    const kEnd = prof.oneRM || pts[pts.length - 1].kg;
+    svg += `<line class="fit" x1="${x(pts[0].kg)}" y1="${y(prof.intercept + prof.slope * pts[0].kg)}" x2="${x(kEnd)}" y2="${y(prof.intercept + prof.slope * kEnd)}"/>`;
+  }
+  svg += pts.map((p) => `<circle class="pt" cx="${x(p.kg)}" cy="${y(p.vel)}" r="5"><title>${p.kg} kg · ${f2(p.vel)} m/s</title></circle>`).join('');
+  if (prof.oneRM) {
+    const xr = x(prof.oneRM);
+    svg += `<circle class="rm" cx="${xr}" cy="${y(mvt)}" r="6"/><text class="strong" x="${Math.min(xr, W - R)}" y="${y(mvt) + 18}" text-anchor="${xr > W - 50 ? 'end' : 'middle'}">1RM ≈ ${prof.oneRM} kg</text>`;
+  }
+  el.innerHTML = svg + '</svg>' + `<p class="muted small">Mejor VM por carga${S.prefs.incSim ? ' · INCLUYE SERIES SIMULADAS' : ''}.</p>`;
+}
+function renderHistory() {
+  const exName = $('sel-hist-ex').value;
+  const prof = profileFor(exName);
+  renderChart(prof, exName);
+  const box = $('rm-box');
+  if (prof.oneRM) {
+    let warn = '';
+    if (prof.r2 !== null && prof.r2 < 0.9) warn += `<p class="small st-lenta">⚠ Ajuste débil (R² ${prof.r2.toFixed(2)}): confianza baja.</p>`;
+    const slowest = Math.min(...prof.points.map((p) => p.vel));
+    if (slowest - EXERCISES[exName].mvt > 0.4) warn += '<p class="small st-lenta">⚠ Extrapolación larga: añade una carga más pesada.</p>';
+    if (!EXERCISES[exName].verified) warn += '<p class="small st-lenta">⚠ VM en 1RM orientativa para este ejercicio: ajústala con una repetición máxima real.</p>';
+    box.innerHTML = `<p><b style="font-size:20px">1RM estimado ≈ ${prof.oneRM} kg</b> <span class="muted small">orientativo · R² ${prof.r2 !== null ? prof.r2.toFixed(2) : '—'} · ${prof.points.length} cargas</span></p>` + warn;
+  } else {
+    box.innerHTML = `<p class="muted small">1RM: necesitas al menos 3 cargas distintas en la ventana elegida (ahora ${prof.points.length}).</p>`;
+  }
+  const rows = S.sets.slice().reverse();
+  $('hist-empty').hidden = rows.length > 0;
+  $('hist-table').querySelector('tbody').innerHTML = rows.map((s) =>
+    `<tr><td>${new Date(s.timestamp).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>` +
+    `<td>${esc(s.exercise)}${s.source === 'simulator' ? ' <span class="muted small">(sim.)</span>' : ''}</td><td>${esc(s.weightKg)} kg</td>` +
+    `<td>${esc(GOALS[s.goal] ? GOALS[s.goal].name : '—')}</td><td>${s.reps.length}</td><td>${f2(s.bestMeanVel)}</td><td>${s.velocityLossPct} %</td>` +
+    `<td><button class="link" data-del="${s.id}">Borrar</button></td></tr>`).join('');
+}
+function setView(v) {
+  S.view = v;
+  ['rec', 'zones', 'hist'].forEach((id) => { $('view-' + id).hidden = id !== v; $('tab-' + id).setAttribute('aria-selected', String(id === v)); });
+  if (v === 'zones') renderZones();
+  if (v === 'hist') renderHistory();
+}
+function renderPhase() {
+  const t = S.telemetry;
+  if (t) $('phase-info').textContent = `Fase: ${t.phase === 'IDLE' ? 'reposo' : t.phase === 'ECCENTRIC' ? 'excéntrica (bajada)' : 'concéntrica (subida)'} · v ${f2(t.instantVel)} m/s${t.trackingLost ? ' · ⚠ objetivo perdido' : ''}`;
+}
+
+/* =====================================================================
+ * Eventos
+ * ===================================================================== */
+function bind() {
+  const exOpts = Object.keys(EXERCISES).map((e) => [e, e]);
+  fillSelect($('sel-ex'), exOpts, S.prefs.exercise);
+  fillSelect($('sel-zone-ex'), exOpts, S.prefs.exercise);
+  fillSelect($('sel-hist-ex'), exOpts, S.prefs.histEx);
+  fillSelect($('sel-goal'), Object.entries(GOALS).map(([id, g]) => [id, g.name]), S.prefs.goal);
+  $('sel-src').value = S.prefs.src;
+  $('in-kg').value = S.prefs.kg;
+  $('chk-voice').checked = S.prefs.voice;
+  $('rng-rad').value = S.prefs.radius;
+  $('in-diam').value = S.prefs.diam;
+  $('sel-days').value = String(S.prefs.days);
+  $('chk-sim').checked = S.prefs.incSim;
+
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+  $('sel-ex').addEventListener('change', (e) => { S.prefs.exercise = e.target.value; $('sel-zone-ex').value = e.target.value; savePrefs(); renderTargetCard(); });
+  $('in-kg').addEventListener('input', (e) => { S.prefs.kg = Number(e.target.value) || 0; savePrefs(); });
+  $('sel-goal').addEventListener('change', (e) => {
+    S.prefs.goal = e.target.value; savePrefs();
+    engine.config.fatigueThreshold = GOALS[S.prefs.goal].vl; // ajusta la alarma de fatiga al objetivo
+    renderTargetCard();
+  });
+  $('sel-src').addEventListener('change', (e) => { S.prefs.src = e.target.value; savePrefs(); S.prefs.src === 'sim' ? startSimLoop() : startCamera(); renderControls(); renderFps(); });
+  $('chk-voice').addEventListener('change', (e) => { S.prefs.voice = e.target.checked; savePrefs(); if (!S.prefs.voice && 'speechSynthesis' in window) speechSynthesis.cancel(); });
+  $('rng-rad').addEventListener('input', (e) => { S.prefs.radius = Number(e.target.value); engine.setPlateCalibration(S.prefs.radius, S.prefs.diam); savePrefs(); renderControls(); });
+  $('in-diam').addEventListener('change', (e) => { S.prefs.diam = Math.min(60, Math.max(10, Number(e.target.value) || 45)); e.target.value = S.prefs.diam; engine.setPlateCalibration(S.prefs.radius, S.prefs.diam); savePrefs(); renderControls(); });
+  $('live').addEventListener('pointerdown', onLiveTap);
+  $('btn-start').addEventListener('click', startSet);
+  $('btn-stop').addEventListener('click', () => finishSet(true));
+  $('btn-discard').addEventListener('click', () => { finishSet(false); toast('Serie descartada.'); });
+  $('sel-zone-ex').addEventListener('change', renderZones);
+  $('zone-cards').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-use-goal]'); if (!b) return;
+    S.prefs.goal = b.dataset.useGoal; S.prefs.exercise = $('sel-zone-ex').value; savePrefs();
+    $('sel-goal').value = S.prefs.goal; $('sel-ex').value = S.prefs.exercise;
+    engine.config.fatigueThreshold = GOALS[S.prefs.goal].vl;
+    setView('rec'); renderControls();
+  });
+  $('sel-hist-ex').addEventListener('change', (e) => { S.prefs.histEx = e.target.value; savePrefs(); renderHistory(); });
+  $('sel-days').addEventListener('change', (e) => { S.prefs.days = Number(e.target.value); savePrefs(); renderHistory(); renderTargetCard(); });
+  $('chk-sim').addEventListener('change', (e) => { S.prefs.incSim = e.target.checked; savePrefs(); renderHistory(); renderTargetCard(); });
+  $('btn-json').addEventListener('click', exportJSON);
+  $('btn-csv').addEventListener('click', exportCSV);
+  $('btn-clear').addEventListener('click', () => {
+    if (!S.sets.length) return;
+    if (!window.confirm('¿Borrar todo el historial? Exporta antes si quieres conservarlo.')) return;
+    S.sets = []; saveSets(); renderHistory(); renderTodaySets();
+  });
+  $('hist-table').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    if (!window.confirm('¿Borrar esta serie?')) return;
+    S.sets = S.sets.filter((s) => String(s.id) !== b.dataset.del); saveSets(); renderHistory(); renderTodaySets();
+  });
+  window.addEventListener('resize', () => { const v = $('video'); if (S.prefs.src === 'camera' && v.videoWidth) fitBox(v.videoWidth / v.videoHeight); else if (S.prefs.src === 'sim') fitBox(3 / 4); });
+  setInterval(renderPhase, 120);
+}
+
+/* =====================================================================
+ * Inicio
+ * ===================================================================== */
+bind();
+renderControls(); renderLiveMetrics(); renderTodaySets(); renderFps();
+S.loopIds.draw = requestAnimationFrame(drawLoop);
+if (S.prefs.src === 'sim' || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+  S.prefs.src = 'sim'; $('sel-src').value = 'sim'; startSimLoop(); renderControls();
+} else startCamera();
+window.__kinetix = { S, engine }; // acceso para pruebas
+}
+</script>
+</body>
+</html>
