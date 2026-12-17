@@ -23,6 +23,7 @@ export const PERFIL_PER_DEFECTE: PerfilIBloc = {
   fase_temporada: 'base',
   disponibilitat_energetica_setmanal: 'adequada',
   percentatge_greix: null,
+  objectiu: 'manteniment',
 };
 
 export const CONFIG_PER_DEFECTE: ConfigNutri = {

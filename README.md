@@ -125,6 +125,10 @@ no es pot inventar.
 context calculat i obre claude.ai; s'hi adjunta la foto, i la resposta enganxada a l'app es valida, es recalcula
 i es desa al diari igual que en el mode API.
 
+**Balanç del dia**: objectiu de dèficit (−15 %, màx. 500 kcal, mai per sota de 30 kcal/kg de massa magra;
+proteïna 2,2 g/kg), manteniment o superàvit (+10 %, 250–500 kcal). Els CHO segueixen la càrrega d'entrenament i el
+dèficit surt primer del greix (mínim 0,8 g/kg). Mostra el consumit (àpats desats) i el que falta o sobra.
+
 **Configuració** (a la mateixa app): clau de l'API de Claude (opcional, de pagament) i, opcionalment, Client ID i Client Secret
 d'una aplicació de Strava (strava.com/settings/api, «Authorization Callback Domain» = el domini on s'obre l'app).
 

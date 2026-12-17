@@ -2,6 +2,7 @@
 
 export type Fase = 'carrega' | 'tapering' | 'competicio' | 'recuperacio' | 'base';
 export type DispEnergetica = 'adequada' | 'deficit_moderat' | 'deficit_alt';
+export type ObjectiuComposicio = 'deficit' | 'manteniment' | 'superavit';
 export type Intensitat = 'suau' | 'moderada' | 'alta';
 export type ModeApat = 'pre_entreno' | 'post_entreno' | 'apat_normal';
 export type NivellAlerta = 'cap' | 'baix' | 'moderat' | 'alt';
@@ -13,6 +14,8 @@ export interface PerfilIBloc {
   disponibilitat_energetica_setmanal: DispEnergetica;
   /** Opcional: permet calcular la disponibilitat energètica per kg de massa lliure de greix. */
   percentatge_greix: number | null;
+  /** Objectiu energètic: perdre greix, mantenir o guanyar pes. */
+  objectiu: ObjectiuComposicio;
 }
 
 export interface Sessio {

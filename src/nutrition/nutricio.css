@@ -17,3 +17,11 @@
 .passos li { margin: 10px 0; }
 .passos .primary { flex: none; padding: 12px 18px; }
 .nutri textarea { width: 100%; font: inherit; font-size: 16px; color: var(--text-primary); background: var(--surface-2); border: 1px solid #333; border-radius: 8px; padding: 8px; margin-top: 6px; }
+.balanc .estat { font-size: 16px; margin: 8px 0 12px; }
+.balanc .estat.assolit { color: var(--good); }
+.balanc .estat.excés { color: var(--warn); }
+.barra { margin: 8px 0; }
+.barra-cap { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; gap: 8px; }
+.barra-fons { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.barra-ple { height: 100%; background: var(--series-1); border-radius: 4px; }
+.barra-ple.excés { background: var(--warn); }

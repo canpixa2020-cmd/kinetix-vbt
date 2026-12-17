@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analitzarPlat, construirTextXat, ErrorAnalisi, ImatgeB64, llegirRespostaXat, prepararImatge } from './claude';
-import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, objectiusDia, sessionsClau, sumarApats } from './engine';
+import { balancDia, determinarMode, esExigent, fiSessio, kcalSessio, objectiuDiari, objectiusApat, sessionsClau, sumarApats } from './engine';
 import {
   carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
   desarApats, desarConfig, desarPerfil, desarSessions, desarTokensStrava,
 } from './storage';
 import { completarAutoritzacio, importarActivitats, urlAutoritzacio } from './strava';
-import type { ApatDesat, ContextApat, DispEnergetica, Fase, Intensitat, PerfilIBloc, ResultatNutricio, Sessio } from './types';
+import type { ApatDesat, ContextApat, DispEnergetica, Fase, Intensitat, ObjectiuComposicio, PerfilIBloc, ResultatNutricio, Sessio } from './types';
 
 const FASES: [Fase, string][] = [
   ['base', 'Base'], ['carrega', 'Càrrega'], ['tapering', 'Tapering'], ['competicio', 'Competició'], ['recuperacio', 'Recuperació'],
@@ -15,6 +15,7 @@ const DISP: [DispEnergetica, string][] = [
   ['adequada', 'Adequada'], ['deficit_moderat', 'Dèficit moderat'], ['deficit_alt', 'Dèficit alt'],
 ];
 const INTENS: Intensitat[] = ['suau', 'moderada', 'alta'];
+const OBJECTIUS: [ObjectiuComposicio, string][] = [['deficit', 'Dèficit (perdre greix)'], ['manteniment', 'Manteniment'], ['superavit', 'Superàvit (guanyar pes)']];
 const TIPUS = ['Carrera', 'Bici', 'Gimnàs', 'Natació', 'Caminar', 'Altres'];
 const MODE_TXT = { pre_entreno: 'Pre-entrenament', post_entreno: 'Post-entrenament', apat_normal: 'Àpat normal' };
 const VEREDICTE_TXT = { optim: 'Òptim', acceptable: 'Acceptable', millorable: 'Millorable', no_recomanat: 'No recomanat' };
@@ -200,8 +201,11 @@ export function NutritionView() {
   const resumDia = {
     minuts: sessionsAvui.reduce((a, x) => a + x.durada_min, 0),
     kcal: sessionsAvui.reduce((a, x) => a + kcalSessio(x, perfil.pes_kg), 0),
-    obj: objectiusDia(perfil, sessionsAvui),
   };
+  const objDia = objectiuDiari(perfil, sessionsAvui);
+  const apatsAvui = apats.filter((a) => mateixDia(new Date(a.hora_apat), dataApat));
+  const consumitAvui = sumarApats(apatsAvui);
+  const balanc = balancDia(objDia, consumitAvui);
 
   const sessionsVisibles = [...sessions]
     .filter((s) => Math.abs(new Date(s.inici).getTime() - dataApat.getTime()) < 36 * 3600_000)
@@ -225,6 +229,11 @@ export function NutritionView() {
             <select value={perfil.disponibilitat_energetica_setmanal}
               onChange={(e) => actPerfil({ disponibilitat_energetica_setmanal: e.target.value as DispEnergetica })}>
               {DISP.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
+          </label>
+          <label>Objectiu
+            <select value={perfil.objectiu ?? 'manteniment'} onChange={(e) => actPerfil({ objectiu: e.target.value as ObjectiuComposicio })}>
+              {OBJECTIUS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
             </select>
           </label>
           <label>% greix (opcional)
@@ -300,7 +309,7 @@ export function NutritionView() {
         {resumDia.minuts > 0 && (
           <p className="notice">
             Avui: {resumDia.minuts} min d'entrenament · {resumDia.kcal} kcal gastades entrenant ·
-            objectiu del dia ≈ {resumDia.obj.kcal} kcal, {resumDia.obj.carbohidrats_g} g de CHO i {resumDia.obj.proteina_g} g de proteïna.
+            mira el balanç del dia a sota.
           </p>
         )}
 
@@ -321,6 +330,42 @@ export function NutritionView() {
             {!config.strava.clientId && <span className="small muted">Cal configurar l'app de Strava a Configuració.</span>}
           </div>
         </details>
+      </section>
+
+      <section className="card balanc">
+        <h2>Balanç del dia</h2>
+        <p className="small muted">
+          {OBJECTIUS.find(([v]) => v === objDia.objectiu)![1]} · manteniment ≈ {objDia.kcal_manteniment} kcal
+          {objDia.ajust !== 0 && <> ({objDia.ajust > 0 ? '+' : ''}{objDia.ajust} kcal)</>}
+          {objDia.kcal_exercici > 0 && <> · inclou {objDia.kcal_exercici} kcal d'entrenament</>}
+        </p>
+        <p className={`estat ${balanc.estat}`}>
+          {balanc.estat === 'assolit' && <>Objectiu assolit ({consumitAvui.kcal} de {objDia.kcal} kcal)</>}
+          {balanc.estat === 'falta' && <>Et falten <strong>{balanc.falta.kcal} kcal</strong> per arribar a {objDia.kcal} kcal</>}
+          {balanc.estat === 'excés' && <>T'has passat <strong>{-balanc.falta.kcal} kcal</strong> de l'objectiu de {objDia.kcal} kcal</>}
+        </p>
+        {([
+          ['kcal', 'Energia', consumitAvui.kcal, objDia.kcal, 'kcal'],
+          ['p', 'Proteïna', consumitAvui.proteina_g, objDia.proteina_g, 'g'],
+          ['c', 'Carbohidrats', consumitAvui.carbohidrats_g, objDia.carbohidrats_g, 'g'],
+          ['g', 'Greix', consumitAvui.greixos_g, objDia.greixos_g, 'g'],
+        ] as const).map(([k, nom, fet, obj, u]) => {
+          const resta = Math.round((obj - fet) * 10) / 10;
+          return (
+            <div key={k} className="barra">
+              <div className="barra-cap">
+                <span>{nom}</span>
+                <span className="muted">{Math.round(fet)} / {obj} {u} · {resta >= 0 ? `falten ${resta}` : `+${-resta} de més`}</span>
+              </div>
+              <div className="barra-fons"><div className={`barra-ple ${fet > obj * 1.05 ? 'excés' : ''}`} style={{ width: `${Math.min(100, obj > 0 ? (fet / obj) * 100 : 0)}%` }} /></div>
+            </div>
+          );
+        })}
+        {objDia.avisos.map((a, i) => <p key={i} className="small status warn">{a}</p>)}
+        <p className="small muted">
+          {apatsAvui.length} àpats desats avui. Només compta el que desis al diari.
+          {sessionsAvui.length === 0 && ' Sense entrenaments afegits: objectiu de dia de descans.'}
+        </p>
       </section>
 
       <section className="card">

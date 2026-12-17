@@ -1,7 +1,7 @@
 // Càlculs deterministes. El model identifica aliments i redacta; aquí es decideixen els números
 // i les regles del prompt (dades absents, mode, finestra, pisos de RED-S, balanç).
 import type {
-  ContextApat, EstatFinestra, Intensitat, Macros, ModeApat, NivellAlerta, PerfilIBloc, ResultatNutricio, Sessio,
+  ContextApat, ObjectiuComposicio, EstatFinestra, Intensitat, Macros, ModeApat, NivellAlerta, PerfilIBloc, ResultatNutricio, Sessio,
 } from './types';
 
 const MIN = 60_000;
@@ -66,6 +66,79 @@ export function objectiusDia(perfil: PerfilIBloc, sessionsDelDia: Sessio[]) {
     kcal: kcalBase + kcalExercici,
     kcal_exercici: kcalExercici,
   };
+}
+
+/**
+ * Objectiu diari segons dèficit, manteniment o superàvit.
+ * - Dèficit: −15 % (màx. 500 kcal), però mai per sota de 30 kcal/kg de massa lliure de greix de disponibilitat
+ *   energètica (llindar de baixa disponibilitat, IOC RED-S). Proteïna 2,2 g/kg per preservar massa magra (Helms 2014).
+ * - Superàvit: +10 % (250–500 kcal).
+ * - Els CHO segueixen la càrrega d'entrenament (Impey 2018); el dèficit surt primer del greix (mínim 0,8 g/kg).
+ */
+export function objectiuDiari(perfil: PerfilIBloc, sessionsDelDia: Sessio[]) {
+  const base = objectiusDia(perfil, sessionsDelDia);
+  const objectiu: ObjectiuComposicio = perfil.objectiu ?? 'manteniment';
+  const pes = perfil.pes_kg;
+  const pg = perfil.percentatge_greix;
+  const mlgEstimada = pg == null || pg <= 0 || pg >= 60;
+  // [Suposició] Sense % de greix: 15 %.
+  const mlg = pes * (1 - (mlgEstimada ? 15 : pg!) / 100);
+  const avisos: string[] = [];
+  let kcal = base.kcal;
+  if (objectiu === 'deficit') {
+    kcal = base.kcal - Math.min(500, Math.round(base.kcal * 0.15));
+    const minim = Math.round(30 * mlg + base.kcal_exercici);
+    if (kcal < minim) {
+      kcal = minim;
+      avisos.push(`Dèficit limitat a ${base.kcal - minim} kcal: menjar menys et deixaria per sota de 30 kcal/kg de massa magra (risc de RED-S).`);
+    }
+  } else if (objectiu === 'superavit') {
+    kcal = base.kcal + Math.min(500, Math.max(250, Math.round(base.kcal * 0.1)));
+  }
+  const proteina = Math.round((objectiu === 'deficit' ? 2.2 : 1.8) * pes);
+  let cho = base.carbohidrats_g;
+  const greixMin = 0.8 * pes;
+  let greix = (kcal - 4 * proteina - 4 * cho) / 9;
+  if (greix < greixMin) {
+    cho = Math.max(Math.round(base.cho_gkg[0] * pes), Math.round((kcal - 4 * proteina - 9 * greixMin) / 4));
+    greix = (kcal - 4 * proteina - 4 * cho) / 9;
+    if (greix < greixMin - 1) avisos.push("Amb aquest entrenament no hi ha marge per al dèficit sense baixar dels mínims de CHO i greix: prioritza menjar suficient.");
+  }
+  // Superàvit o dies de descans: si el greix passa del 35 % de les kcal, l'excés va a CHO (fins al màxim del rang).
+  const greixMax = (0.35 * kcal) / 9;
+  if (greix > greixMax) {
+    const choMax = Math.round(base.cho_gkg[1] * pes);
+    cho = Math.min(choMax, cho + Math.round(((greix - greixMax) * 9) / 4));
+    greix = (kcal - 4 * proteina - 4 * cho) / 9;
+  }
+  if (mlgEstimada && objectiu === 'deficit') avisos.push('Sense % de greix, el límit de seguretat suposa un 15 %.');
+  return {
+    objectiu,
+    carrega: base.carrega,
+    kcal_manteniment: base.kcal,
+    kcal_exercici: base.kcal_exercici,
+    kcal,
+    ajust: kcal - base.kcal,
+    proteina_g: proteina,
+    carbohidrats_g: cho,
+    greixos_g: Math.max(0, Math.round(greix)),
+    avisos,
+  };
+}
+
+export type ObjectiuDiari = ReturnType<typeof objectiuDiari>;
+
+/** Balanç del dia: consumit vs objectiu. Valors positius = el que falta; negatius = excés. */
+export function balancDia(obj: ObjectiuDiari, consumit: Macros) {
+  const falta = {
+    kcal: obj.kcal - consumit.kcal,
+    proteina_g: r1(obj.proteina_g - consumit.proteina_g),
+    carbohidrats_g: r1(obj.carbohidrats_g - consumit.carbohidrats_g),
+    greixos_g: r1(obj.greixos_g - consumit.greixos_g),
+  };
+  const marge = Math.max(100, obj.kcal * 0.05);
+  const estat = Math.abs(falta.kcal) <= marge ? 'assolit' : falta.kcal > 0 ? 'falta' : 'excés';
+  return { falta, estat: estat as 'assolit' | 'falta' | 'excés' };
 }
 
 /** Mode de l'àpat: post si la sessió va acabar fa ≤ 120 min; pre si la propera comença en ≤ 180 min. */
@@ -140,7 +213,7 @@ export function calcularBalanc(ctx: ContextApat, plat: Macros) {
       detall: null,
     };
   }
-  const obj = objectiusDia(ctx.perfil, dia);
+  const obj = objectiuDiari(ctx.perfil, dia);
   const rest = {
     kcal: Math.max(0, obj.kcal - ctx.acumulat_dia.kcal),
     cho: Math.max(0, obj.carbohidrats_g - ctx.acumulat_dia.carbohidrats_g),
@@ -155,7 +228,7 @@ export function calcularBalanc(ctx: ContextApat, plat: Macros) {
   return {
     cobreix_necessitat_restant: cobreix,
     impacte_objectiu:
-      `Dia de càrrega ${obj.carrega}: objectiu ${obj.carbohidrats_g} g CHO, ${obj.proteina_g} g proteïna i ~${obj.kcal} kcal. ` +
+      `Dia de càrrega ${obj.carrega} (${obj.objectiu}): objectiu ${obj.carbohidrats_g} g CHO, ${obj.proteina_g} g proteïna i ~${obj.kcal} kcal. ` +
       `Aquest plat cobreix el ${pCho} % dels CHO, el ${pPro} % de la proteïna i el ${pKcal} % de les kcal pendents.`,
     detall: { objectius: obj, pendent: rest },
   };
@@ -182,7 +255,7 @@ export function contextCalculat(ctx: ContextApat) {
       mode_apat: mode,
       finestra_metabolica: calcularFinestra(ctx, mode),
       objectius_apat: objectiusApat(ctx.perfil.pes_kg),
-      objectius_dia: dia.length ? objectiusDia(ctx.perfil, dia) : null,
+      objectius_dia: objectiuDiari(ctx.perfil, dia),
     },
   };
 }

@@ -216,3 +216,46 @@ describe('mode subscripció (xat)', () => {
     expect(() => llegirRespostaXat('{"imatge_valida": true}', ctx())).toThrow(/estructura/);
   });
 });
+
+import { balancDia, objectiuDiari } from '../src/nutrition/engine';
+
+describe('objectiu diari i balanç', () => {
+  const p58 = { pes_kg: 58, fase_temporada: 'base' as const, disponibilitat_energetica_setmanal: 'adequada' as const, percentatge_greix: null };
+  const bici = sessio(10, 125, 'suau', 1450);
+  it('manteniment = despesa estimada + entrenament', () => {
+    const o = objectiuDiari({ ...p58, objectiu: 'manteniment' }, [bici]);
+    expect(o.kcal).toBe(Math.round(24 * 58 * 1.5) + 1450);
+    expect(o.ajust).toBe(0);
+    expect(o.proteina_g).toBe(Math.round(1.8 * 58));
+  });
+  it('dèficit: −15 % (màx. 500), més proteïna i CHO segons l\'entrenament', () => {
+    const o = objectiuDiari({ ...p58, objectiu: 'deficit' }, [bici]);
+    expect(o.ajust).toBe(-500);
+    expect(o.proteina_g).toBe(128);
+    expect(o.carbohidrats_g).toBe(464);
+    expect(o.greixos_g).toBeGreaterThanOrEqual(46);
+  });
+  it('dèficit en dia de descans: retalla CHO dins del rang abans que el greix', () => {
+    const o = objectiuDiari({ ...p58, objectiu: 'deficit' }, []);
+    expect(o.carbohidrats_g).toBeGreaterThanOrEqual(3 * 58);
+    expect(o.greixos_g).toBeGreaterThanOrEqual(46);
+  });
+  it('el dèficit mai baixa de 30 kcal/kg de massa magra', () => {
+    // 5 % de greix: massa magra 55,1 kg → mínim 30 × 55,1 + 1450 = 3103 kcal (el −500 donaria 3038)
+    const o = objectiuDiari({ ...p58, percentatge_greix: 5, objectiu: 'deficit' }, [bici]);
+    expect(o.kcal).toBe(Math.round(30 * 58 * 0.95 + 1450));
+    expect(o.avisos[0]).toMatch(/RED-S/);
+  });
+  it('superàvit: +10 % (250–500 kcal)', () => {
+    const o = objectiuDiari({ ...p58, objectiu: 'superavit' }, [bici]);
+    expect(o.ajust).toBe(Math.round(o.kcal_manteniment * 0.1));
+  });
+  it('balanç: el que falta, l\'excés i l\'objectiu assolit', () => {
+    const o = objectiuDiari({ ...p58, objectiu: 'manteniment' }, [bici]);
+    const m = (kcal: number) => ({ kcal, proteina_g: 50, carbohidrats_g: 200, greixos_g: 40 });
+    expect(balancDia(o, m(1500)).estat).toBe('falta');
+    expect(balancDia(o, m(1500)).falta.kcal).toBe(o.kcal - 1500);
+    expect(balancDia(o, m(o.kcal + 500)).estat).toBe('excés');
+    expect(balancDia(o, m(o.kcal - 50)).estat).toBe('assolit');
+  });
+});
