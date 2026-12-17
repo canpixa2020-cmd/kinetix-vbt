@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { KinetixVBTEngine, RepMetrics } from './engine/kinetix-vbt-engine';
 import { LiveView, SimState, Telemetry } from './components/LiveView';
 import { ProfileView } from './components/ProfileView';
@@ -7,9 +7,6 @@ import { computeProfile } from './lib/profile';
 import { exportSetsJson, loadPrefs, loadSets, Prefs, savePrefs, saveSets, StoredSet } from './lib/storage';
 import { createBarTrajectory } from './sim/barSimulator';
 import { MODES, ModeId, computeTarget, getMode, zoneFeedback } from './lib/modes';
-
-// Pestanya de nutrició en un fragment a part: el SDK de Claude no carrega fins que s'obre.
-const NutritionView = lazy(() => import('./components/NutritionView').then((m) => ({ default: m.NutritionView })));
 
 const DEFAULT_PREFS: Prefs = {
   plateRadiusPx: 65,
@@ -22,7 +19,7 @@ const DEFAULT_PREFS: Prefs = {
   modeOverrides: {},
 };
 
-type Tab = 'live' | 'profile' | 'history' | 'nutrition';
+type Tab = 'live' | 'profile' | 'history';
 
 export default function App() {
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(DEFAULT_PREFS));
@@ -153,21 +150,15 @@ export default function App() {
       <header className="top">
         <h1>Kinetix VBT</h1>
         <nav>
-          {(['live', 'profile', 'history', 'nutrition'] as Tab[]).map((t) => (
+          {(['live', 'profile', 'history'] as Tab[]).map((t) => (
             <button key={t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)} disabled={recording && t !== 'live'}>
-              {t === 'live' ? 'En directe' : t === 'profile' ? 'Perfil i 1RM' : t === 'history' ? 'Historial' : 'Nutrició'}
+              {t === 'live' ? 'En directe' : t === 'profile' ? 'Perfil i 1RM' : 'Historial'}
             </button>
           ))}
         </nav>
       </header>
 
-      {tab === 'nutrition' && (
-        <Suspense fallback={<p className="muted">Carregant…</p>}>
-          <NutritionView />
-        </Suspense>
-      )}
-
-      {tab !== 'nutrition' && <section className="row controls">
+      <section className="row controls">
         <label>
           Exercici
           <select value={prefs.exercise} onChange={(e) => update({ exercise: e.target.value })} disabled={recording}>
@@ -188,7 +179,7 @@ export default function App() {
             </select>
           </label>
         )}
-      </section>}
+      </section>
 
       {tab === 'live' && (
         <>

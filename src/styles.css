@@ -82,19 +82,3 @@ summary { cursor: pointer; font-weight: 600; }
 .t-main { font-size: 14px; }
 .t-sub { font-size: 13px; }
 .status.good { color: var(--good); font-weight: 600; }
-/* Nutrició */
-nav { flex-wrap: wrap; }
-.nutri h3 { font-size: 14px; margin: 14px 0 6px; }
-.nutri input[type='text'], .nutri input[type='password'], .nutri input[type='datetime-local'] { font: inherit; font-size: 16px; color: var(--text-primary); background: var(--surface-2); border: 1px solid #333; border-radius: 8px; padding: 8px; }
-.nutri .tbl select { font-size: 13px; padding: 4px; }
-.nutri tr.hl td { background: rgba(51, 140, 237, .12); }
-.foto { display: block; text-align: center; border: 1px dashed #444; border-radius: 10px; padding: 18px; margin: 10px 0; cursor: pointer; color: var(--series-1); }
-.foto input { display: none; }
-.preview { display: block; max-width: 100%; max-height: 320px; margin: 0 auto 8px; border-radius: 10px; }
-.resultat .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.avals { padding-left: 18px; font-size: 14px; }
-.avals li { margin: 6px 0; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px; }
-.cols ul { padding-left: 18px; margin: 0; }
-@media (max-width: 520px) { .cols { grid-template-columns: 1fr; } }
-.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 4px 0 8px; }

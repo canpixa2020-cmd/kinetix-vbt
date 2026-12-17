@@ -99,7 +99,11 @@ alimentació amb posicions congelades quan es perd l'objectiu; i es descarten le
 - **Biaix sistemàtic**: les reps ràpides surten una mica més lentes i les lentes una mica més ràpides. Això aplana
   el perfil i **infla l'1RM uns +4–7 %** (demo: 104 kg per a un 1RM real de 100).
 
-## Nutrició (pestanya «Nutrició»)
+## KinetiX Nutrició (app independent)
+
+App separada de KinetiX VBT: `apps/nutricio/` (HTML, manifest, icones, service worker) amb el codi a `src/nutrition/`.
+Es publica a `/nutricio/` (`npm run dev:nutricio`, `npm run build:nutricio`). L'app de KinetiX no la inclou.
+
 
 Analitza la foto d'un plat amb Claude (visió + sortida estructurada) seguint `docs/prompts/nutricio_prompt.txt`,
 i l'avalua amb el context d'entrenament (Strava o sessions afegides a mà).
@@ -110,14 +114,14 @@ i l'avalua amb el context d'entrenament (Strava o sessions afegides a mà).
 | `src/nutrition/claude.ts` | Crida a l'API (`claude-opus-5-5`, JSON Schema, fallbacks del servidor) i reducció de la foto |
 | `src/nutrition/schema.ts` | JSON Schema estricte de la resposta |
 | `src/nutrition/strava.ts` | OAuth amb l'aplicació d'API pròpia i importació d'activitats |
-| `src/components/NutritionView.tsx` | Perfil i bloc, sessions, foto, resultat i diari del dia |
+| `src/nutrition/NutritionView.tsx` | Perfil i bloc, sessions, foto, resultat i diari del dia |
 | `tests/nutrition.test.ts` | 16 proves de les regles del prompt |
 
 Repartiment de feina: el model identifica aliments, estima grams i redacta el feedback; l'app recalcula els
 números i decideix els camps amb regla fixa (mode, finestra, RED-S, balanç), de manera que una dada absent
 no es pot inventar.
 
-**Configuració** (a la mateixa pestanya): clau de l'API de Claude i, opcionalment, Client ID i Client Secret
+**Configuració** (a la mateixa app): clau de l'API de Claude i, opcionalment, Client ID i Client Secret
 d'una aplicació de Strava (strava.com/settings/api, «Authorization Callback Domain» = el domini on s'obre l'app).
 
 **Límits coneguts**

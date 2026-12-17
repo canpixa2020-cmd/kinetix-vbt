@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "cap:sync": "npm run build && cap sync"
+    "cap:sync": "npm run build && cap sync",
+    "dev:nutricio": "vite --host --config vite.nutricio.config.ts",
+    "build:nutricio": "tsc -b && vite build --config vite.nutricio.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

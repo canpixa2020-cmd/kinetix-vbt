@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analitzarPlat, ErrorAnalisi, ImatgeB64, prepararImatge } from '../nutrition/claude';
-import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, objectiusDia, sessionsClau, sumarApats } from '../nutrition/engine';
+import { analitzarPlat, ErrorAnalisi, ImatgeB64, prepararImatge } from './claude';
+import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, objectiusDia, sessionsClau, sumarApats } from './engine';
 import {
   carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
   desarApats, desarConfig, desarPerfil, desarSessions, desarTokensStrava,
-} from '../nutrition/storage';
-import { completarAutoritzacio, importarActivitats, urlAutoritzacio } from '../nutrition/strava';
-import type { ApatDesat, ContextApat, DispEnergetica, Fase, Intensitat, PerfilIBloc, ResultatNutricio, Sessio } from '../nutrition/types';
+} from './storage';
+import { completarAutoritzacio, importarActivitats, urlAutoritzacio } from './strava';
+import type { ApatDesat, ContextApat, DispEnergetica, Fase, Intensitat, PerfilIBloc, ResultatNutricio, Sessio } from './types';
 
 const FASES: [Fase, string][] = [
   ['base', 'Base'], ['carrega', 'Càrrega'], ['tapering', 'Tapering'], ['competicio', 'Competició'], ['recuperacio', 'Recuperació'],
