@@ -97,3 +97,4 @@ nav { flex-wrap: wrap; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px; }
 .cols ul { padding-left: 18px; margin: 0; }
 @media (max-width: 520px) { .cols { grid-template-columns: 1fr; } }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 4px 0 8px; }

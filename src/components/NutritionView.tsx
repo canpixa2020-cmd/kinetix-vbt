@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analitzarPlat, ErrorAnalisi, ImatgeB64, prepararImatge } from '../nutrition/claude';
-import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, sessionsClau, sumarApats } from '../nutrition/engine';
+import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, objectiusDia, sessionsClau, sumarApats } from '../nutrition/engine';
 import {
   carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
   desarApats, desarConfig, desarPerfil, desarSessions, desarTokensStrava,
@@ -15,6 +15,7 @@ const DISP: [DispEnergetica, string][] = [
   ['adequada', 'Adequada'], ['deficit_moderat', 'Dèficit moderat'], ['deficit_alt', 'Dèficit alt'],
 ];
 const INTENS: Intensitat[] = ['suau', 'moderada', 'alta'];
+const TIPUS = ['Carrera', 'Bici', 'Gimnàs', 'Natació', 'Caminar', 'Altres'];
 const MODE_TXT = { pre_entreno: 'Pre-entrenament', post_entreno: 'Post-entrenament', apat_normal: 'Àpat normal' };
 const VEREDICTE_TXT = { optim: 'Òptim', acceptable: 'Acceptable', millorable: 'Millorable', no_recomanat: 'No recomanat' };
 
@@ -38,7 +39,10 @@ export function NutritionView() {
   const [desat, setDesat] = useState(false);
   const [carregant, setCarregant] = useState(false);
   const [missatge, setMissatge] = useState<{ text: string; tipus: 'info' | 'error' } | null>(null);
-  const [novaSessio, setNovaSessio] = useState({ tipus: 'Carrera', inici: aInputLocal(new Date()), durada_min: 60, intensitat: 'moderada' as Intensitat, kcal: '' });
+  const [novaSessio, setNovaSessio] = useState({
+    estat: 'feta' as 'feta' | 'planificada', tipus: 'Carrera', hora: aInputLocal(new Date()), durada_min: 60,
+    intensitat: 'moderada' as Intensitat, kcal: '',
+  });
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => desarPerfil(perfil), [perfil]);
@@ -127,10 +131,23 @@ export function NutritionView() {
 
   const afegirSessio = () => {
     const kcal = novaSessio.kcal === '' ? null : Number(novaSessio.kcal);
+    const durada = Math.max(1, Number(novaSessio.durada_min) || 0);
+    const hora = new Date(novaSessio.hora).getTime();
+    // Feta: l'usuari diu quan ha acabat; planificada: quan començarà.
+    const inici = novaSessio.estat === 'feta' ? hora - durada * 60000 : hora;
     setSessions((s) => [...s, {
-      id: nouId(), tipus: novaSessio.tipus || 'Sessió', inici: new Date(novaSessio.inici).toISOString(),
-      durada_min: Math.max(1, Number(novaSessio.durada_min) || 0), intensitat: novaSessio.intensitat, kcal, font: 'manual',
+      id: nouId(), tipus: novaSessio.tipus, inici: new Date(inici).toISOString(),
+      durada_min: durada, intensitat: novaSessio.intensitat, kcal, font: 'manual',
     }]);
+    setNovaSessio((n) => ({ ...n, kcal: '' }));
+    setMissatge({ text: `${novaSessio.tipus} afegit.`, tipus: 'info' });
+  };
+
+  const sessionsAvui = sessions.filter((x) => mateixDia(new Date(x.inici), dataApat));
+  const resumDia = {
+    minuts: sessionsAvui.reduce((a, x) => a + x.durada_min, 0),
+    kcal: sessionsAvui.reduce((a, x) => a + kcalSessio(x, perfil.pes_kg), 0),
+    obj: objectiusDia(perfil, sessionsAvui),
   };
 
   const sessionsVisibles = [...sessions]
@@ -169,24 +186,42 @@ export function NutritionView() {
       </section>
 
       <section className="card">
-        <h2>Entrenament</h2>
-        <div className="row">
-          {stravaConnectat ? (
-            <>
-              <button onClick={importarStrava}>Importar de Strava</button>
-              <button className="link" onClick={() => { desarTokensStrava(null); setStravaConnectat(false); }}>Desconnectar</button>
-            </>
-          ) : (
-            <button disabled={!config.strava.clientId || !config.strava.clientSecret}
-              onClick={() => { location.href = urlAutoritzacio(config.strava); }}>
-              Connectar Strava
-            </button>
-          )}
-          {!config.strava.clientId && <span className="small muted">Configura l'app de Strava a Configuració.</span>}
+        <h2>Què has entrenat?</h2>
+        <div className="seg" role="radiogroup" aria-label="Estat de la sessió">
+          {([['feta', "Ja l'he fet"], ['planificada', 'La faré']] as const).map(([v, t]) => (
+            <button key={v} role="radio" aria-checked={novaSessio.estat === v} className={novaSessio.estat === v ? 'mode on' : 'mode'}
+              onClick={() => setNovaSessio({ ...novaSessio, estat: v })}>{t}</button>
+          ))}
         </div>
-        {sessionsVisibles.length === 0 ? (
-          <p className="small muted">Cap sessió al voltant de l'hora de l'àpat. Sense sessions, l'àpat s'avalua com a àpat normal.</p>
-        ) : (
+        <div className="row controls">
+          <label>Esport
+            <select value={novaSessio.tipus} onChange={(e) => setNovaSessio({ ...novaSessio, tipus: e.target.value })}>
+              {TIPUS.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </label>
+          <label>Durada (min)
+            <input type="number" inputMode="numeric" min={1} value={novaSessio.durada_min}
+              onChange={(e) => setNovaSessio({ ...novaSessio, durada_min: Number(e.target.value) })} />
+          </label>
+          <label>kcal gastades
+            <input type="number" inputMode="numeric" min={0} value={novaSessio.kcal} placeholder="del rellotge"
+              onChange={(e) => setNovaSessio({ ...novaSessio, kcal: e.target.value })} />
+          </label>
+          <label>Intensitat
+            <select value={novaSessio.intensitat} onChange={(e) => setNovaSessio({ ...novaSessio, intensitat: e.target.value as Intensitat })}>
+              <option value="suau">Suau (rodatge, Z1-Z2)</option>
+              <option value="moderada">Moderada (tempo, Z3)</option>
+              <option value="alta">Alta (sèries, Z4-Z5)</option>
+            </select>
+          </label>
+          <label>{novaSessio.estat === 'feta' ? "Hora en què has acabat" : "Hora d'inici"}
+            <input type="datetime-local" value={novaSessio.hora} onChange={(e) => setNovaSessio({ ...novaSessio, hora: e.target.value })} />
+          </label>
+        </div>
+        <button className="primary" onClick={afegirSessio}>Afegir entrenament</button>
+        <p className="small muted">Si no saps les kcal, deixa-ho en blanc i s'estimaran per durada, intensitat i pes.</p>
+
+        {sessionsVisibles.length > 0 && (
           <table className="tbl">
             <thead><tr><th>Hora</th><th>Sessió</th><th>Min</th><th>Intensitat</th><th>kcal</th><th></th></tr></thead>
             <tbody>
@@ -208,21 +243,30 @@ export function NutritionView() {
             </tbody>
           </table>
         )}
-        <p className="small muted">● sessió exigent (alta intensitat o ≥ 90 min) · * kcal estimades per METs</p>
+        {sessionsVisibles.length > 0 && <p className="small muted">● sessió exigent (alta intensitat o ≥ 90 min) · * kcal estimades</p>}
+        {resumDia.minuts > 0 && (
+          <p className="notice">
+            Avui: {resumDia.minuts} min d'entrenament · {resumDia.kcal} kcal gastades entrenant ·
+            objectiu del dia ≈ {resumDia.obj.kcal} kcal, {resumDia.obj.carbohidrats_g} g de CHO i {resumDia.obj.proteina_g} g de proteïna.
+          </p>
+        )}
+
         <details>
-          <summary>Afegir sessió a mà (feta o planificada)</summary>
-          <div className="row controls">
-            <label>Tipus<input type="text" value={novaSessio.tipus} onChange={(e) => setNovaSessio({ ...novaSessio, tipus: e.target.value })} /></label>
-            <label>Inici<input type="datetime-local" value={novaSessio.inici} onChange={(e) => setNovaSessio({ ...novaSessio, inici: e.target.value })} /></label>
-            <label>Durada (min)<input type="number" min={1} value={novaSessio.durada_min} onChange={(e) => setNovaSessio({ ...novaSessio, durada_min: Number(e.target.value) })} /></label>
-            <label>Intensitat
-              <select value={novaSessio.intensitat} onChange={(e) => setNovaSessio({ ...novaSessio, intensitat: e.target.value as Intensitat })}>
-                {INTENS.map((i) => <option key={i}>{i}</option>)}
-              </select>
-            </label>
-            <label>kcal (opcional)<input type="number" min={0} value={novaSessio.kcal} placeholder="estimar" onChange={(e) => setNovaSessio({ ...novaSessio, kcal: e.target.value })} /></label>
+          <summary>Importar de Strava (opcional)</summary>
+          <div className="row">
+            {stravaConnectat ? (
+              <>
+                <button onClick={importarStrava}>Importar de Strava</button>
+                <button className="link" onClick={() => { desarTokensStrava(null); setStravaConnectat(false); }}>Desconnectar</button>
+              </>
+            ) : (
+              <button disabled={!config.strava.clientId || !config.strava.clientSecret}
+                onClick={() => { location.href = urlAutoritzacio(config.strava); }}>
+                Connectar Strava
+              </button>
+            )}
+            {!config.strava.clientId && <span className="small muted">Cal configurar l'app de Strava a Configuració.</span>}
           </div>
-          <button onClick={afegirSessio}>Afegir</button>
         </details>
       </section>
 
