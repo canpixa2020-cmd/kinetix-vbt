@@ -195,3 +195,24 @@ describe('intensitat de Strava', () => {
     expect(classificarIntensitat({ sport_type: 'Run', moving_time: 3600 }, null)).toBe('moderada');
   });
 });
+
+import { construirTextXat, llegirRespostaXat } from '../src/nutrition/claude';
+
+describe('mode subscripció (xat)', () => {
+  it('el text per al xat porta el prompt i el context calculat', () => {
+    const t = construirTextXat(ctx({ sessions: [sessio(11, 90)] }));
+    expect(t).toContain('ESTRUCTURA JSON OBLIGATÒRIA');
+    expect(t).toContain('"mode_apat": "post_entreno"');
+  });
+  it('llegeix una resposta amb ```json i text al voltant, i la post-processa', () => {
+    const enganxat = "Aquí tens l'anàlisi:\n```json\n" + JSON.stringify(cru()) + '\n```\nBon profit!';
+    const r = llegirRespostaXat(enganxat, ctx());
+    expect(r.totals.proteina_g).toBe(51);
+    expect(r.avaluacio_timing.mode).toBe('apat_normal');
+  });
+  it('errors clars si falta o està tallat', () => {
+    expect(() => llegirRespostaXat('no hi ha res', ctx())).toThrow(/cap JSON/);
+    expect(() => llegirRespostaXat('{"imatge_valida": true, "totals": {', ctx())).toThrow();
+    expect(() => llegirRespostaXat('{"imatge_valida": true}', ctx())).toThrow(/estructura/);
+  });
+});

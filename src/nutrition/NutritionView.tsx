@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analitzarPlat, ErrorAnalisi, ImatgeB64, prepararImatge } from './claude';
+import { analitzarPlat, construirTextXat, ErrorAnalisi, ImatgeB64, llegirRespostaXat, prepararImatge } from './claude';
 import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, objectiusDia, sessionsClau, sumarApats } from './engine';
 import {
   carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
@@ -43,6 +43,7 @@ export function NutritionView() {
     estat: 'feta' as 'feta' | 'planificada', tipus: 'Carrera', hora: aInputLocal(new Date()), durada_min: 60,
     intensitat: 'moderada' as Intensitat, kcal: '',
   });
+  const [respostaXat, setRespostaXat] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => desarPerfil(perfil), [perfil]);
@@ -101,6 +102,36 @@ export function NutritionView() {
       setMissatge({ text: e instanceof ErrorAnalisi ? e.message : `Error inesperat: ${String((e as Error)?.message ?? e)}`, tipus: 'error' });
     } finally {
       setCarregant(false);
+    }
+  };
+
+  // Mode subscripció: tot passa al xat de Claude, sense cap cost d'API.
+  const copiarPerClaude = () => {
+    const text = construirTextXat(ctx);
+    setResultat(null); setDesat(false); setRespostaXat('');
+    // Totes dues accions dins del mateix toc (iOS ho exigeix per al porta-retalls i per obrir enllaços).
+    const copia = navigator.clipboard?.writeText(text);
+    window.open('https://claude.ai/new', '_blank');
+    (copia ?? Promise.reject())
+      .then(() => setMissatge({ text: 'Text copiat. Enganxa\'l a Claude amb la foto del plat.', tipus: 'info' }))
+      .catch(() => setMissatge({ text: "No s'ha pogut copiar automàticament.", tipus: 'error' }));
+  };
+
+  const enganxarDelPortaretalls = async () => {
+    try {
+      setRespostaXat(await navigator.clipboard.readText());
+    } catch {
+      setMissatge({ text: 'Mantén premut el quadre de text i tria «Enganxar».', tipus: 'info' });
+    }
+  };
+
+  const llegirResposta = () => {
+    setMissatge(null);
+    try {
+      setResultat(llegirRespostaXat(respostaXat, ctx));
+      setDesat(false);
+    } catch (e) {
+      setMissatge({ text: e instanceof ErrorAnalisi ? e.message : String(e), tipus: 'error' });
     }
   };
 
@@ -287,18 +318,38 @@ export function NutritionView() {
             ? <> · Acumulat abans d'aquest àpat: {acumulat.kcal} kcal, {acumulat.proteina_g} g P, {acumulat.carbohidrats_g} g CHO ({apatsDelDia.length} àpats)</>
             : <> · Sense acumulat: el balanç diari no es calcularà</>}
         </p>
-        <label className="foto">
-          <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
-          <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
-        </label>
-        {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
-        <div className="row">
-          <button className="primary" disabled={!foto || carregant || !config.apiKey} onClick={analitzar}>
-            {carregant ? 'Analitzant…' : 'Analitzar plat'}
-          </button>
-          {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
-        </div>
-        {!config.apiKey && <p className="small status warn">Falta la clau de l'API de Claude (Configuració).</p>}
+        {config.apiKey ? (
+          <>
+            <label className="foto">
+              <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
+              <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
+            </label>
+            {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
+            <div className="row">
+              <button className="primary" disabled={!foto || carregant} onClick={analitzar}>
+                {carregant ? 'Analitzant…' : 'Analitzar plat (API, de pagament)'}
+              </button>
+              {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
+            </div>
+          </>
+        ) : (
+          <ol className="passos">
+            <li>
+              <button className="primary" onClick={copiarPerClaude}>Copiar i obrir Claude</button>
+              <div className="small muted">Copia el prompt amb el teu context i obre Claude.</div>
+            </li>
+            <li>A Claude: adjunta la foto del plat, enganxa el text i envia.</li>
+            <li>Copia la resposta de Claude (botó de copiar) i torna aquí.</li>
+            <li>
+              <textarea value={respostaXat} onChange={(e) => setRespostaXat(e.target.value)} rows={4}
+                placeholder="Enganxa aquí la resposta de Claude" aria-label="Resposta de Claude" />
+              <div className="row">
+                <button onClick={enganxarDelPortaretalls}>Enganxar</button>
+                <button className="primary" disabled={!respostaXat.trim()} onClick={llegirResposta}>Calcular resultat</button>
+              </div>
+            </li>
+          </ol>
+        )}
         {missatge && <p className={`notice ${missatge.tipus === 'error' ? 'status crit' : ''}`} role="status">{missatge.text}</p>}
       </section>
 
@@ -324,7 +375,8 @@ export function NutritionView() {
 
       <details className="card">
         <summary>Configuració</summary>
-        <label>Clau de l'API de Claude
+        <p className="small">Sense clau, l'app fa servir la teva subscripció de Claude (gratis). La clau de l'API és opcional i es paga per foto.</p>
+        <label>Clau de l'API de Claude (opcional, de pagament)
           <input type="password" autoComplete="off" value={config.apiKey} onChange={(e) => actConfig({ apiKey: e.target.value.trim() })} placeholder="sk-ant-…" />
         </label>
         <label>Model

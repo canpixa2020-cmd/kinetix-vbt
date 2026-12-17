@@ -121,7 +121,11 @@ Repartiment de feina: el model identifica aliments, estima grams i redacta el fe
 números i decideix els camps amb regla fixa (mode, finestra, RED-S, balanç), de manera que una dada absent
 no es pot inventar.
 
-**Configuració** (a la mateixa app): clau de l'API de Claude i, opcionalment, Client ID i Client Secret
+**Mode subscripció (per defecte, sense cost d'API)**: sense clau, «Copiar i obrir Claude» copia el prompt amb el
+context calculat i obre claude.ai; s'hi adjunta la foto, i la resposta enganxada a l'app es valida, es recalcula
+i es desa al diari igual que en el mode API.
+
+**Configuració** (a la mateixa app): clau de l'API de Claude (opcional, de pagament) i, opcionalment, Client ID i Client Secret
 d'una aplicació de Strava (strava.com/settings/api, «Authorization Callback Domain» = el domini on s'obre l'app).
 
 **Límits coneguts**

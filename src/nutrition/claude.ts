@@ -90,3 +90,31 @@ export async function prepararImatge(file: File): Promise<{ imatge: ImatgeB64; u
   const url = canvas.toDataURL('image/jpeg', 0.85);
   return { imatge: { media_type: 'image/jpeg', data: url.split(',')[1] }, url };
 }
+
+// ---------- Mode subscripció (sense API): l'usuari fa l'anàlisi al xat de Claude ----------
+
+/** Text per enganxar al xat de Claude amb la foto: prompt complet + context calculat per l'app. */
+export function construirTextXat(ctx: ContextApat): string {
+  return (
+    PROMPT +
+    '\n\nCONTEXT DE L\'USUARI (els valors de "calculat_per_l_app" són definitius: el teu text ha de ser coherent amb ells):\n' +
+    JSON.stringify(contextCalculat(ctx), null, 2) +
+    "\n\nAnalitza el plat de la foto adjunta. Respon NOMÉS amb l'objecte JSON de l'estructura obligatòria, sense cap text abans ni després."
+  );
+}
+
+/** Llegeix la resposta enganxada del xat (pot venir amb ```json o text al voltant) i la post-processa. */
+export function llegirRespostaXat(text: string, ctx: ContextApat): ResultatNutricio {
+  const net = text.replace(/```(?:json)?/gi, '');
+  const ini = net.indexOf('{');
+  const fi = net.lastIndexOf('}');
+  if (ini < 0 || fi <= ini) throw new ErrorAnalisi("No hi ha cap JSON al text enganxat. Copia la resposta sencera de Claude.");
+  let cru: unknown;
+  try {
+    cru = JSON.parse(net.slice(ini, fi + 1));
+  } catch {
+    throw new ErrorAnalisi('El JSON enganxat està incomplet o malformat. Torna a copiar la resposta sencera.');
+  }
+  if (!esResultatValid(cru)) throw new ErrorAnalisi("La resposta no segueix l'estructura esperada. Demana a Claude que respongui només amb el JSON.");
+  return postProcessar(cru as ResultatNutricio, ctx);
+}
