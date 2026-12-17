@@ -117,6 +117,28 @@ export function NutritionView() {
       .catch(() => setMissatge({ text: "No s'ha pogut copiar automàticament.", tipus: 'error' }));
   };
 
+  // Foto feta a l'app → full de compartir d'iOS → app de Claude (foto + text), sense cost d'API.
+  const enviarAClaude = () => {
+    if (!foto) return;
+    const text = construirTextXat(ctx);
+    setResultat(null); setDesat(false); setRespostaXat('');
+    // També al porta-retalls: alguns destins del full de compartir descarten el text quan hi ha una imatge.
+    navigator.clipboard?.writeText(text).catch(() => {});
+    const bin = atob(foto.imatge.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const fitxer = new File([bytes], 'plat.jpg', { type: 'image/jpeg' });
+    const dades = { files: [fitxer], text };
+    if (navigator.canShare?.(dades)) {
+      navigator.share(dades)
+        .then(() => setMissatge({ text: "Enviat. A Claude, si el text no hi és, enganxa'l (ja està copiat) i envia.", tipus: 'info' }))
+        .catch((e) => { if (e?.name !== 'AbortError') setMissatge({ text: "No s'ha pogut compartir. Fes servir «Copiar i obrir Claude».", tipus: 'error' }); });
+    } else {
+      window.open('https://claude.ai/new', '_blank');
+      setMissatge({ text: "Aquest navegador no pot compartir la foto: text copiat; adjunta la foto a Claude a mà.", tipus: 'info' });
+    }
+  };
+
   const enganxarDelPortaretalls = async () => {
     try {
       setRespostaXat(await navigator.clipboard.readText());
@@ -335,12 +357,17 @@ export function NutritionView() {
         ) : (
           <ol className="passos">
             <li>
-              <button className="primary" onClick={copiarPerClaude}>Copiar i obrir Claude</button>
-              <div className="small muted">Copia el prompt amb el teu context i obre Claude.</div>
+              <label className="foto">
+                <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
+                <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
+              </label>
+              {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
+              <button className="primary" disabled={!foto} onClick={enviarAClaude}>Enviar a Claude</button>
+              <div className="small muted">S'obre el full de compartir: tria Claude. Hi van la foto i el text, i després envies.</div>
+              <button className="link" onClick={copiarPerClaude}>No surt Claude? Copiar el text i obrir claude.ai</button>
             </li>
-            <li>A Claude: adjunta la foto del plat, enganxa el text i envia.</li>
             <li>Copia la resposta de Claude (botó de copiar) i torna aquí.</li>
-            <li>
+            <li>Enganxa-la aquí i calcula:
               <textarea value={respostaXat} onChange={(e) => setRespostaXat(e.target.value)} rows={4}
                 placeholder="Enganxa aquí la resposta de Claude" aria-label="Resposta de Claude" />
               <div className="row">
