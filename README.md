@@ -98,3 +98,31 @@ alimentació amb posicions congelades quan es perd l'objectiu; i es descarten le
 - Pipeline de càmera complet (vídeo sintètic injectat a Chromium a 30 fps): VM real 0,90/0,70/0,50/0,35 → mesurada 0,84/0,68/0,51/0,37; ROM exacte.
 - **Biaix sistemàtic**: les reps ràpides surten una mica més lentes i les lentes una mica més ràpides. Això aplana
   el perfil i **infla l'1RM uns +4–7 %** (demo: 104 kg per a un 1RM real de 100).
+
+## Nutrició (pestanya «Nutrició»)
+
+Analitza la foto d'un plat amb Claude (visió + sortida estructurada) seguint `docs/prompts/nutricio_prompt.txt`,
+i l'avalua amb el context d'entrenament (Strava o sessions afegides a mà).
+
+| Fitxer | Funció |
+|---|---|
+| `src/nutrition/engine.ts` | Càlculs deterministes: totals a partir dels aliments, coherència kcal, desglossament de greixos, mode de l'àpat, finestra metabòlica, pisos de RED-S, disponibilitat energètica, objectius diaris i balanç |
+| `src/nutrition/claude.ts` | Crida a l'API (`claude-opus-5-5`, JSON Schema, fallbacks del servidor) i reducció de la foto |
+| `src/nutrition/schema.ts` | JSON Schema estricte de la resposta |
+| `src/nutrition/strava.ts` | OAuth amb l'aplicació d'API pròpia i importació d'activitats |
+| `src/components/NutritionView.tsx` | Perfil i bloc, sessions, foto, resultat i diari del dia |
+| `tests/nutrition.test.ts` | 16 proves de les regles del prompt |
+
+Repartiment de feina: el model identifica aliments, estima grams i redacta el feedback; l'app recalcula els
+números i decideix els camps amb regla fixa (mode, finestra, RED-S, balanç), de manera que una dada absent
+no es pot inventar.
+
+**Configuració** (a la mateixa pestanya): clau de l'API de Claude i, opcionalment, Client ID i Client Secret
+d'una aplicació de Strava (strava.com/settings/api, «Authorization Callback Domain» = el domini on s'obre l'app).
+
+**Límits coneguts**
+- Clau i secret es desen al dispositiu: només per a ús personal. Per distribuir l'app, cal un backend que faci
+  les crides a Claude i l'intercanvi de tokens de Strava.
+- Les kcal de despesa basal s'estimen (24 kcal/kg × 1,5) perquè el perfil no té edat ni alçada.
+- La intensitat de les activitats de Strava s'infereix de l'esforç relatiu i es pot corregir a la llista.
+- Estimació visual de grams: error típic del 20–40 %, sobretot en oli i salses.

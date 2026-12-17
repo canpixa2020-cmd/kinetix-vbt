@@ -1,0 +1,376 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { analitzarPlat, ErrorAnalisi, ImatgeB64, prepararImatge } from '../nutrition/claude';
+import { determinarMode, esExigent, fiSessio, kcalSessio, objectiusApat, sessionsClau, sumarApats } from '../nutrition/engine';
+import {
+  carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
+  desarApats, desarConfig, desarPerfil, desarSessions, desarTokensStrava,
+} from '../nutrition/storage';
+import { completarAutoritzacio, importarActivitats, urlAutoritzacio } from '../nutrition/strava';
+import type { ApatDesat, ContextApat, DispEnergetica, Fase, Intensitat, PerfilIBloc, ResultatNutricio, Sessio } from '../nutrition/types';
+
+const FASES: [Fase, string][] = [
+  ['base', 'Base'], ['carrega', 'Càrrega'], ['tapering', 'Tapering'], ['competicio', 'Competició'], ['recuperacio', 'Recuperació'],
+];
+const DISP: [DispEnergetica, string][] = [
+  ['adequada', 'Adequada'], ['deficit_moderat', 'Dèficit moderat'], ['deficit_alt', 'Dèficit alt'],
+];
+const INTENS: Intensitat[] = ['suau', 'moderada', 'alta'];
+const MODE_TXT = { pre_entreno: 'Pre-entrenament', post_entreno: 'Post-entrenament', apat_normal: 'Àpat normal' };
+const VEREDICTE_TXT = { optim: 'Òptim', acceptable: 'Acceptable', millorable: 'Millorable', no_recomanat: 'No recomanat' };
+
+/** Date → valor per a <input type="datetime-local"> en hora local. */
+const aInputLocal = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const mateixDia = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('ca', { hour: '2-digit', minute: '2-digit' });
+const nouId = () => Math.random().toString(36).slice(2, 10);
+
+const classeNivell = (n: string) => (n === 'alt' ? 'crit' : n === 'moderat' || n === 'moderada' ? 'warn' : 'good');
+
+export function NutritionView() {
+  const [perfil, setPerfil] = useState<PerfilIBloc>(carregarPerfil);
+  const [config, setConfig] = useState<ConfigNutri>(carregarConfig);
+  const [sessions, setSessions] = useState<Sessio[]>(carregarSessions);
+  const [apats, setApats] = useState<ApatDesat[]>(carregarApats);
+  const [stravaConnectat, setStravaConnectat] = useState(() => carregarTokensStrava() !== null);
+  const [horaApat, setHoraApat] = useState(() => aInputLocal(new Date()));
+  const [foto, setFoto] = useState<{ imatge: ImatgeB64; url: string } | null>(null);
+  const [resultat, setResultat] = useState<ResultatNutricio | null>(null);
+  const [desat, setDesat] = useState(false);
+  const [carregant, setCarregant] = useState(false);
+  const [missatge, setMissatge] = useState<{ text: string; tipus: 'info' | 'error' } | null>(null);
+  const [novaSessio, setNovaSessio] = useState({ tipus: 'Carrera', inici: aInputLocal(new Date()), durada_min: 60, intensitat: 'moderada' as Intensitat, kcal: '' });
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => desarPerfil(perfil), [perfil]);
+  useEffect(() => desarConfig(config), [config]);
+  useEffect(() => desarSessions(sessions), [sessions]);
+  useEffect(() => desarApats(apats), [apats]);
+
+  // Tornada de l'autorització de Strava (?code=…)
+  useEffect(() => {
+    if (!config.strava.clientId) return;
+    completarAutoritzacio(config.strava)
+      .then((t) => {
+        if (t) { desarTokensStrava(t); setStravaConnectat(true); setMissatge({ text: 'Strava connectat.', tipus: 'info' }); }
+      })
+      .catch((e) => setMissatge({ text: String(e.message ?? e), tipus: 'error' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const dataApat = new Date(horaApat);
+  const apatsDelDia = apats.filter((a) => mateixDia(new Date(a.hora_apat), dataApat) && new Date(a.hora_apat) < dataApat);
+  const acumulat = useMemo(() => sumarApats(apatsDelDia), [apatsDelDia]);
+
+  const ctx: ContextApat = {
+    perfil,
+    hora_apat: dataApat.toISOString(),
+    sessions,
+    acumulat_dia: config.registraTotsElsApats ? acumulat : null,
+  };
+  const { previa, propera } = sessionsClau(ctx);
+  const modePrevist = determinarMode(ctx);
+  const obj = objectiusApat(perfil.pes_kg);
+  const actPerfil = (p: Partial<PerfilIBloc>) => setPerfil((x) => ({ ...x, ...p }));
+  const actConfig = (c: Partial<ConfigNutri>) => setConfig((x) => ({ ...x, ...c }));
+
+  const triarFoto = async (f: File | undefined) => {
+    if (!f) return;
+    setResultat(null); setDesat(false); setMissatge(null);
+    try {
+      setFoto(await prepararImatge(f));
+    } catch {
+      setMissatge({ text: "No s'ha pogut llegir la imatge.", tipus: 'error' });
+    }
+  };
+
+  const analitzar = async () => {
+    if (!foto) return;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setCarregant(true); setMissatge(null); setResultat(null); setDesat(false);
+    try {
+      const { resultat } = await analitzarPlat({ apiKey: config.apiKey, model: config.model, imatge: foto.imatge, ctx, signal: ac.signal });
+      setResultat(resultat);
+    } catch (e) {
+      if (ac.signal.aborted) return;
+      setMissatge({ text: e instanceof ErrorAnalisi ? e.message : `Error inesperat: ${String((e as Error)?.message ?? e)}`, tipus: 'error' });
+    } finally {
+      setCarregant(false);
+    }
+  };
+
+  const desarApat = () => {
+    if (!resultat || !resultat.imatge_valida) return;
+    setApats((a) => [...a, { id: nouId(), hora_apat: dataApat.toISOString(), resultat }]);
+    setDesat(true);
+  };
+
+  const importarStrava = async () => {
+    const tokens = carregarTokensStrava();
+    if (!tokens) return;
+    setMissatge({ text: 'Important activitats de Strava…', tipus: 'info' });
+    try {
+      const noves = await importarActivitats(config.strava, tokens, desarTokensStrava);
+      setSessions((s) => {
+        const manuals = s.filter((x) => x.font === 'manual');
+        // Es conserva la intensitat corregida a mà de les que ja hi eren.
+        const previes = new Map(s.map((x) => [x.id, x]));
+        return [...manuals, ...noves.map((n) => (previes.has(n.id) ? { ...n, intensitat: previes.get(n.id)!.intensitat } : n))];
+      });
+      setMissatge({ text: `${noves.length} activitats importades des d'ahir.`, tipus: 'info' });
+    } catch (e) {
+      setMissatge({ text: `${(e as Error).message} Si el navegador bloqueja la connexió (CORS), afegeix les sessions a mà.`, tipus: 'error' });
+    }
+  };
+
+  const afegirSessio = () => {
+    const kcal = novaSessio.kcal === '' ? null : Number(novaSessio.kcal);
+    setSessions((s) => [...s, {
+      id: nouId(), tipus: novaSessio.tipus || 'Sessió', inici: new Date(novaSessio.inici).toISOString(),
+      durada_min: Math.max(1, Number(novaSessio.durada_min) || 0), intensitat: novaSessio.intensitat, kcal, font: 'manual',
+    }]);
+  };
+
+  const sessionsVisibles = [...sessions]
+    .filter((s) => Math.abs(new Date(s.inici).getTime() - dataApat.getTime()) < 36 * 3600_000)
+    .sort((a, b) => a.inici.localeCompare(b.inici));
+
+  return (
+    <div className="nutri">
+      <section className="card">
+        <h2>Perfil i bloc</h2>
+        <div className="row controls">
+          <label>Pes (kg)
+            <input type="number" inputMode="decimal" min={30} max={200} step={0.5} value={perfil.pes_kg}
+              onChange={(e) => actPerfil({ pes_kg: Number(e.target.value) || 0 })} />
+          </label>
+          <label>Fase de temporada
+            <select value={perfil.fase_temporada} onChange={(e) => actPerfil({ fase_temporada: e.target.value as Fase })}>
+              {FASES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
+          </label>
+          <label>Disponibilitat energètica (setmana)
+            <select value={perfil.disponibilitat_energetica_setmanal}
+              onChange={(e) => actPerfil({ disponibilitat_energetica_setmanal: e.target.value as DispEnergetica })}>
+              {DISP.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
+          </label>
+          <label>% greix (opcional)
+            <input type="number" inputMode="decimal" min={3} max={50} step={0.5} value={perfil.percentatge_greix ?? ''}
+              placeholder="—" onChange={(e) => actPerfil({ percentatge_greix: e.target.value === '' ? null : Number(e.target.value) })} />
+          </label>
+        </div>
+        <p className="small muted">
+          Objectiu per àpat: {obj.proteina.obj} g de proteïna ({obj.proteina.min}–{obj.proteina.max} g).
+          El % de greix permet calcular la disponibilitat energètica real (kcal/kg de massa lliure de greix).
+        </p>
+      </section>
+
+      <section className="card">
+        <h2>Entrenament</h2>
+        <div className="row">
+          {stravaConnectat ? (
+            <>
+              <button onClick={importarStrava}>Importar de Strava</button>
+              <button className="link" onClick={() => { desarTokensStrava(null); setStravaConnectat(false); }}>Desconnectar</button>
+            </>
+          ) : (
+            <button disabled={!config.strava.clientId || !config.strava.clientSecret}
+              onClick={() => { location.href = urlAutoritzacio(config.strava); }}>
+              Connectar Strava
+            </button>
+          )}
+          {!config.strava.clientId && <span className="small muted">Configura l'app de Strava a Configuració.</span>}
+        </div>
+        {sessionsVisibles.length === 0 ? (
+          <p className="small muted">Cap sessió al voltant de l'hora de l'àpat. Sense sessions, l'àpat s'avalua com a àpat normal.</p>
+        ) : (
+          <table className="tbl">
+            <thead><tr><th>Hora</th><th>Sessió</th><th>Min</th><th>Intensitat</th><th>kcal</th><th></th></tr></thead>
+            <tbody>
+              {sessionsVisibles.map((s) => (
+                <tr key={s.id} className={s.id === previa?.id || s.id === propera?.id ? 'hl' : ''}>
+                  <td>{new Date(s.inici).toLocaleDateString('ca', { weekday: 'short' })} {hhmm(s.inici)}–{hhmm(fiSessio(s).toISOString())}</td>
+                  <td>{s.tipus}{esExigent(s) ? ' ●' : ''}</td>
+                  <td>{s.durada_min}</td>
+                  <td>
+                    <select value={s.intensitat} aria-label="Intensitat"
+                      onChange={(e) => setSessions((l) => l.map((x) => (x.id === s.id ? { ...x, intensitat: e.target.value as Intensitat } : x)))}>
+                      {INTENS.map((i) => <option key={i}>{i}</option>)}
+                    </select>
+                  </td>
+                  <td>{kcalSessio(s, perfil.pes_kg)}{s.kcal == null ? '*' : ''}</td>
+                  <td><button className="link" aria-label="Elimina" onClick={() => setSessions((l) => l.filter((x) => x.id !== s.id))}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="small muted">● sessió exigent (alta intensitat o ≥ 90 min) · * kcal estimades per METs</p>
+        <details>
+          <summary>Afegir sessió a mà (feta o planificada)</summary>
+          <div className="row controls">
+            <label>Tipus<input type="text" value={novaSessio.tipus} onChange={(e) => setNovaSessio({ ...novaSessio, tipus: e.target.value })} /></label>
+            <label>Inici<input type="datetime-local" value={novaSessio.inici} onChange={(e) => setNovaSessio({ ...novaSessio, inici: e.target.value })} /></label>
+            <label>Durada (min)<input type="number" min={1} value={novaSessio.durada_min} onChange={(e) => setNovaSessio({ ...novaSessio, durada_min: Number(e.target.value) })} /></label>
+            <label>Intensitat
+              <select value={novaSessio.intensitat} onChange={(e) => setNovaSessio({ ...novaSessio, intensitat: e.target.value as Intensitat })}>
+                {INTENS.map((i) => <option key={i}>{i}</option>)}
+              </select>
+            </label>
+            <label>kcal (opcional)<input type="number" min={0} value={novaSessio.kcal} placeholder="estimar" onChange={(e) => setNovaSessio({ ...novaSessio, kcal: e.target.value })} /></label>
+          </div>
+          <button onClick={afegirSessio}>Afegir</button>
+        </details>
+      </section>
+
+      <section className="card">
+        <h2>Àpat</h2>
+        <div className="row controls">
+          <label>Hora de l'àpat
+            <input type="datetime-local" value={horaApat} onChange={(e) => { setHoraApat(e.target.value); setResultat(null); }} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={config.registraTotsElsApats} onChange={(e) => actConfig({ registraTotsElsApats: e.target.checked })} />
+            Registro tots els àpats a l'app
+          </label>
+        </div>
+        <p className="small">
+          Mode previst: <strong>{MODE_TXT[modePrevist]}</strong>
+          {config.registraTotsElsApats
+            ? <> · Acumulat abans d'aquest àpat: {acumulat.kcal} kcal, {acumulat.proteina_g} g P, {acumulat.carbohidrats_g} g CHO ({apatsDelDia.length} àpats)</>
+            : <> · Sense acumulat: el balanç diari no es calcularà</>}
+        </p>
+        <label className="foto">
+          <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
+          <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
+        </label>
+        {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
+        <div className="row">
+          <button className="primary" disabled={!foto || carregant || !config.apiKey} onClick={analitzar}>
+            {carregant ? 'Analitzant…' : 'Analitzar plat'}
+          </button>
+          {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
+        </div>
+        {!config.apiKey && <p className="small status warn">Falta la clau de l'API de Claude (Configuració).</p>}
+        {missatge && <p className={`notice ${missatge.tipus === 'error' ? 'status crit' : ''}`} role="status">{missatge.text}</p>}
+      </section>
+
+      {resultat && <Resultat r={resultat} onDesar={desarApat} desat={desat} />}
+
+      {apats.length > 0 && (
+        <section className="card">
+          <h2>Diari d'avui</h2>
+          <table className="tbl">
+            <thead><tr><th>Hora</th><th>Plat</th><th>kcal</th><th>P</th><th>CHO</th><th>G</th><th></th></tr></thead>
+            <tbody>
+              {apats.filter((a) => mateixDia(new Date(a.hora_apat), dataApat)).map((a) => (
+                <tr key={a.id}>
+                  <td>{hhmm(a.hora_apat)}</td><td>{a.resultat.nom_plat_estimat}</td><td>{a.resultat.totals.kcal}</td>
+                  <td>{a.resultat.totals.proteina_g}</td><td>{a.resultat.totals.carbohidrats.totals_g}</td><td>{a.resultat.totals.greixos.totals_g}</td>
+                  <td><button className="link" aria-label="Elimina" onClick={() => setApats((l) => l.filter((x) => x.id !== a.id))}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      <details className="card">
+        <summary>Configuració</summary>
+        <label>Clau de l'API de Claude
+          <input type="password" autoComplete="off" value={config.apiKey} onChange={(e) => actConfig({ apiKey: e.target.value.trim() })} placeholder="sk-ant-…" />
+        </label>
+        <label>Model
+          <input type="text" value={config.model} onChange={(e) => actConfig({ model: e.target.value.trim() })} />
+        </label>
+        <p className="small muted">
+          La clau es desa només en aquest dispositiu i les fotos s'envien directament a l'API d'Anthropic.
+          Fes-la servir només per a ús personal: no comparteixis l'app amb la teva clau configurada.
+        </p>
+        <label>Strava — Client ID
+          <input type="text" value={config.strava.clientId} onChange={(e) => actConfig({ strava: { ...config.strava, clientId: e.target.value.trim() } })} />
+        </label>
+        <label>Strava — Client Secret
+          <input type="password" autoComplete="off" value={config.strava.clientSecret} onChange={(e) => actConfig({ strava: { ...config.strava, clientSecret: e.target.value.trim() } })} />
+        </label>
+        <p className="small muted">
+          Crea una aplicació a strava.com/settings/api amb «Authorization Callback Domain» = {location.hostname}.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+function Resultat({ r, onDesar, desat }: { r: ResultatNutricio; onDesar: () => void; desat: boolean }) {
+  if (!r.imatge_valida) {
+    return (
+      <section className="card">
+        <h2>Imatge no vàlida</h2>
+        <p>{r.indicacions_practiques.resum_executiu}</p>
+      </section>
+    );
+  }
+  const t = r.totals;
+  const at = r.avaluacio_timing;
+  const ac = r.avaluacio_cientifica;
+  return (
+    <section className="card resultat" aria-live="polite">
+      <h2>{r.nom_plat_estimat}</h2>
+      <p className="small muted">Confiança de l'estimació: {r.confianca_estimacio}</p>
+      <p>{r.indicacions_practiques.resum_executiu}</p>
+
+      <div className="metrics">
+        <div className="metric big"><span className="m-label">kcal</span><span className="m-value">{t.kcal}</span><span className="small muted">{t.kcal_min}–{t.kcal_max}</span></div>
+        <div className="metric"><span className="m-label">Proteïna</span><span className="m-value">{t.proteina_g}<small> g</small></span></div>
+        <div className="metric"><span className="m-label">CHO</span><span className="m-value">{t.carbohidrats.totals_g}<small> g</small></span><span className="small muted">IG {t.carbohidrats.index_glucemic_estimat}</span></div>
+        <div className="metric"><span className="m-label">Greix</span><span className="m-value">{t.greixos.totals_g}<small> g</small></span></div>
+      </div>
+      <p className="small muted">
+        Sucres {t.carbohidrats.sucres_g} g · fibra {t.carbohidrats.fibra_g} g · greixos: saturats {t.greixos.saturats_g} g,
+        monoinsaturats {t.greixos.monoinsaturats_g} g, poliinsaturats {t.greixos.poliinsaturats_g} g · ràtio CHO:PRO {at.ratio_cho_pro}
+      </p>
+
+      <table className="tbl">
+        <thead><tr><th>Aliment</th><th>g</th><th>kcal</th><th>P</th><th>CHO</th><th>G</th></tr></thead>
+        <tbody>
+          {r.aliments_detectats.map((a, i) => (
+            <tr key={i} title={a.notes}>
+              <td>{a.nom}{a.notes ? <div className="small muted">{a.notes}</div> : null}</td>
+              <td>{a.grams_estimats}</td><td>{a.kcal}</td><td>{a.proteina_g}</td><td>{a.carbohidrats_g}</td><td>{a.greixos_g}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>Timing · {MODE_TXT[at.mode]}</h3>
+      <p><strong>{VEREDICTE_TXT[at.veredicte]}</strong> · adequació {at.puntuacio_adequacio}/100</p>
+      {at.finestra_metabolica.aplicable && <p className="small">Finestra {at.finestra_metabolica.estat}: {at.finestra_metabolica.missatge}</p>}
+
+      <h3>Avaluació científica</h3>
+      <ul className="avals">
+        <li><strong>Periodització de CHO</strong> ({ac.perioditzacio_cho.estrategia_detectada.replace('_', ' ')}{ac.perioditzacio_cho.alineada_amb_sessio ? ', alineada' : ', no alineada'}): {ac.perioditzacio_cho.feedback}</li>
+        <li><strong className={`status ${classeNivell(ac.risc_red_s.nivell_alerta)}`}>RED-S: {ac.risc_red_s.nivell_alerta}</strong> — {ac.risc_red_s.missatge}</li>
+        <li><strong className={`status ${classeNivell(ac.risc_gastrointestinal.nivell_risc)}`}>Risc GI: {ac.risc_gastrointestinal.nivell_risc}</strong>
+          {ac.risc_gastrointestinal.factors_detectats.length ? ` (${ac.risc_gastrointestinal.factors_detectats.join(', ')})` : ''} — {ac.risc_gastrointestinal.feedback}</li>
+        <li><strong>Hidratació i electròlits ({ac.hidratacio_i_suplements.necessitat_electrolits})</strong>: {ac.hidratacio_i_suplements.recomanacio}</li>
+      </ul>
+
+      <h3>Balanç del dia</h3>
+      <p className="small">
+        {r.balanc_strava_diari.cobreix_necessitat_restant === null ? '' : r.balanc_strava_diari.cobreix_necessitat_restant ? '✔ ' : '✖ '}
+        {r.balanc_strava_diari.impacte_objectiu}
+      </p>
+
+      <div className="cols">
+        <div><h3>Punts forts</h3><ul>{r.indicacions_practiques.punts_forts.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+        <div><h3>Què hi falta o canviaria</h3><ul>{r.indicacions_practiques.que_hi_falta_o_canviar.map((p, i) => <li key={i}>{p}</li>)}</ul></div>
+      </div>
+      <div className="row">
+        <button className="primary" disabled={desat} onClick={onDesar}>{desat ? 'Desat al diari' : 'Desar al diari'}</button>
+      </div>
+      <p className="small muted">Estimació visual: els grams poden variar un 20–40 %, sobretot l'oli i les salses. No substitueix un dietista-nutricionista.</p>
+    </section>
+  );
+}

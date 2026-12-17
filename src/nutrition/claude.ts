@@ -1,0 +1,92 @@
+// Crida a l'API de Claude des del navegador amb la clau de l'usuari (ús personal).
+// Per distribuir l'app a altres persones, aquesta crida ha d'anar a un backend propi: la clau no pot viatjar a un client.
+import Anthropic from '@anthropic-ai/sdk';
+import PROMPT from '../../docs/prompts/nutricio_prompt.txt?raw';
+import { RESULTAT_SCHEMA, esResultatValid } from './schema';
+import { contextCalculat, postProcessar } from './engine';
+import type { ContextApat, ResultatNutricio } from './types';
+
+export const MODEL_PER_DEFECTE = 'claude-opus-5-5';
+
+export interface ImatgeB64 {
+  media_type: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: string;
+}
+
+export class ErrorAnalisi extends Error {}
+
+export async function analitzarPlat(opts: {
+  apiKey: string;
+  model: string;
+  imatge: ImatgeB64;
+  ctx: ContextApat;
+  signal?: AbortSignal;
+}): Promise<{ resultat: ResultatNutricio; cru: ResultatNutricio }> {
+  if (!opts.apiKey) throw new ErrorAnalisi("Falta la clau de l'API de Claude (Configuració).");
+  const client = new Anthropic({ apiKey: opts.apiKey, dangerouslyAllowBrowser: true });
+
+  const context = contextCalculat(opts.ctx);
+  const text =
+    "Analitza el plat de la imatge amb aquest context. Els valors de 'calculat_per_l_app' són definitius: " +
+    'el teu text ha de ser coherent amb ells.\n\n' +
+    JSON.stringify(context, null, 2);
+
+  let resposta;
+  try {
+    resposta = await client.beta.messages.create(
+      {
+        model: opts.model || MODEL_PER_DEFECTE,
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system: [{ type: 'text', text: PROMPT, cache_control: { type: 'ephemeral' } }],
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESULTAT_SCHEMA } },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: opts.imatge.media_type, data: opts.imatge.data } },
+              { type: 'text', text },
+            ],
+          },
+        ],
+      },
+      { signal: opts.signal }
+    );
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new ErrorAnalisi("Clau de l'API no vàlida.");
+    if (e instanceof Anthropic.PermissionDeniedError) throw new ErrorAnalisi('La clau no té permís per a aquest model.');
+    if (e instanceof Anthropic.NotFoundError) throw new ErrorAnalisi(`Model no disponible: ${opts.model}.`);
+    if (e instanceof Anthropic.RateLimitError) throw new ErrorAnalisi("Límit de peticions de l'API: torna-ho a provar d'aquí a un moment.");
+    if (e instanceof Anthropic.BadRequestError) throw new ErrorAnalisi(`Petició rebutjada: ${e.message}`);
+    if (e instanceof Anthropic.APIConnectionError) throw new ErrorAnalisi("No s'ha pogut connectar amb l'API (xarxa o CORS).");
+    if (e instanceof Anthropic.APIError) throw new ErrorAnalisi(`Error de l'API (${e.status}): ${e.message}`);
+    throw e;
+  }
+
+  if (resposta.stop_reason === 'refusal') throw new ErrorAnalisi("El model ha refusat analitzar la imatge.");
+  if (resposta.stop_reason === 'max_tokens') throw new ErrorAnalisi('Resposta tallada (max_tokens). Torna-ho a provar.');
+  const bloc = resposta.content.find((b) => b.type === 'text');
+  if (!bloc || bloc.type !== 'text') throw new ErrorAnalisi('Resposta sense contingut.');
+  let cru: unknown;
+  try {
+    cru = JSON.parse(bloc.text);
+  } catch {
+    throw new ErrorAnalisi('La resposta no és un JSON vàlid.');
+  }
+  if (!esResultatValid(cru)) throw new ErrorAnalisi("La resposta no segueix l'estructura esperada.");
+  return { resultat: postProcessar(cru as ResultatNutricio, opts.ctx), cru: cru as ResultatNutricio };
+}
+
+/** Redueix la foto a ≤ 1568 px de costat llarg (mida útil màxima de visió) i la codifica en JPEG. */
+export async function prepararImatge(file: File): Promise<{ imatge: ImatgeB64; url: string }> {
+  const bitmap = await createImageBitmap(file);
+  const escala = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * escala);
+  canvas.height = Math.round(bitmap.height * escala);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const url = canvas.toDataURL('image/jpeg', 0.85);
+  return { imatge: { media_type: 'image/jpeg', data: url.split(',')[1] }, url };
+}
