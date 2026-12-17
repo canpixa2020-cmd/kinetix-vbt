@@ -124,5 +124,5 @@ d'una aplicació de Strava (strava.com/settings/api, «Authorization Callback Do
 - Clau i secret es desen al dispositiu: només per a ús personal. Per distribuir l'app, cal un backend que faci
   les crides a Claude i l'intercanvi de tokens de Strava.
 - Les kcal de despesa basal s'estimen (24 kcal/kg × 1,5) perquè el perfil no té edat ni alçada.
-- La intensitat de les activitats de Strava s'infereix de l'esforç relatiu i es pot corregir a la llista.
+- Intensitat de Strava: es detecten sèries per les voltes (≥ 4 min a ≥ 1,25× la velocitat mitjana, o ≥ 1,05× FTP), després IF = potència/FTP en ciclisme i, si no hi ha res més, l'esforç relatiu. Es pot corregir a la llista. El pes s'importa del perfil de Strava.
 - Estimació visual de grams: error típic del 20–40 %, sobretot en oli i salses.

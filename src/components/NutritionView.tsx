@@ -111,14 +111,15 @@ export function NutritionView() {
     if (!tokens) return;
     setMissatge({ text: 'Important activitats de Strava…', tipus: 'info' });
     try {
-      const noves = await importarActivitats(config.strava, tokens, desarTokensStrava);
+      const { sessions: noves, atleta } = await importarActivitats(config.strava, tokens, desarTokensStrava);
+      if (atleta.pes_kg) actPerfil({ pes_kg: Math.round(atleta.pes_kg * 10) / 10 });
       setSessions((s) => {
         const manuals = s.filter((x) => x.font === 'manual');
         // Es conserva la intensitat corregida a mà de les que ja hi eren.
         const previes = new Map(s.map((x) => [x.id, x]));
         return [...manuals, ...noves.map((n) => (previes.has(n.id) ? { ...n, intensitat: previes.get(n.id)!.intensitat } : n))];
       });
-      setMissatge({ text: `${noves.length} activitats importades des d'ahir.`, tipus: 'info' });
+      setMissatge({ text: `${noves.length} activitats importades des d'ahir${atleta.pes_kg ? ` · pes de Strava: ${atleta.pes_kg} kg` : ''}.`, tipus: 'info' });
     } catch (e) {
       setMissatge({ text: `${(e as Error).message} Si el navegador bloqueja la connexió (CORS), afegeix les sessions a mà.`, tipus: 'error' });
     }

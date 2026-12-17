@@ -168,3 +168,30 @@ describe('schema', () => {
     expect(esResultatValid({ imatge_valida: true })).toBeFalsy();
   });
 });
+
+import { classificarIntensitat } from '../src/nutrition/strava';
+
+describe('intensitat de Strava', () => {
+  // Carrera de 15 km amb sèries curtes: FC mitjana de zona 2, però ~10 min a ritme de 5 km.
+  const fartlek = {
+    sport_type: 'Run', moving_time: 3916, distance: 14960, suffer_score: 32,
+    laps: [
+      [1213, 3.66], [76, 5.26], [121, 3.32], [58, 5.23], [90, 3.37], [37, 5.73], [60, 3.31], [21, 5.66], [273, 3.47],
+      [77, 5.23], [117, 3.47], [56, 5.41], [86, 3.5], [38, 5.9], [58, 3.42], [20, 5.58], [29, 3.44], [241, 3.5],
+      [193, 5.24], [1052, 3.56],
+    ].map(([moving_time, average_speed]) => ({ moving_time, average_speed })),
+  };
+  it('detecta les sèries encara que la mitjana sigui suau', () => {
+    expect(classificarIntensitat(fartlek, null)).toBe('alta');
+  });
+  it('rodatge de ciclisme al 58 % de l\'FTP: suau', () => {
+    const rodatge = { sport_type: 'Ride', moving_time: 7471, device_watts: true, average_watts: 173, suffer_score: 27,
+      laps: [{ moving_time: 7404, average_watts: 173 }] };
+    expect(classificarIntensitat(rodatge, 300)).toBe('suau');
+    expect(classificarIntensitat({ ...rodatge, average_watts: 270 }, 300)).toBe('alta');
+  });
+  it('sense voltes ni potència: esforç relatiu per hora', () => {
+    expect(classificarIntensitat({ sport_type: 'Run', moving_time: 3600, suffer_score: 100 }, null)).toBe('alta');
+    expect(classificarIntensitat({ sport_type: 'Run', moving_time: 3600 }, null)).toBe('moderada');
+  });
+});
