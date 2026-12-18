@@ -125,6 +125,14 @@ no es pot inventar.
 context calculat i obre claude.ai; s'hi adjunta la foto, i la resposta enganxada a l'app es valida, es recalcula
 i es desa al diari igual que en el mode API.
 
+**Sense foto**: es pot descriure l'àpat per text (també en mode API). Sense foto, el model usa racions habituals si
+no hi ha quantitats i la confiança màxima és «mitjana». «Enganxar i calcular» llegeix el porta-retalls i calcula en
+un sol toc.
+
+**Enllaç d'importació**: `node scripts/enllac-apat.mjs resultat.json [HH:MM]` genera un enllaç
+`…/nutricio/#importa=…`. En obrir-lo, l'app valida el JSON, el recalcula amb el perfil, les sessions i el diari
+del dispositiu i el mostra per desar-lo. No conté cap dada personal més que el resultat de l'àpat.
+
 **Balanç del dia**: objectiu de dèficit (−15 %, màx. 500 kcal, mai per sota de 30 kcal/kg de massa magra;
 proteïna 2,2 g/kg), manteniment o superàvit (+10 %, 250–500 kcal). Els CHO segueixen la càrrega d'entrenament i el
 dèficit surt primer del greix (mínim 0,8 g/kg). Mostra el consumit (àpats desats) i el que falta o sobra.

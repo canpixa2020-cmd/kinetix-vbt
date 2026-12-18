@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { analitzarPlat, construirTextXat, ErrorAnalisi, ImatgeB64, llegirRespostaXat, prepararImatge } from './claude';
+import {
+  analitzarPlat, construirTextXat, ErrorAnalisi, ImatgeB64, llegirPaquetImportacio, llegirRespostaXat, PaquetImportacio,
+  prepararImatge, resultatImportat,
+} from './claude';
 import { balancDia, determinarMode, esExigent, fiSessio, kcalSessio, objectiuDiari, objectiusApat, sessionsClau, sumarApats } from './engine';
 import {
   carregarApats, carregarConfig, carregarPerfil, carregarSessions, carregarTokensStrava, ConfigNutri,
@@ -45,6 +48,8 @@ export function NutritionView() {
     intensitat: 'moderada' as Intensitat, kcal: '',
   });
   const [respostaXat, setRespostaXat] = useState('');
+  const [descripcio, setDescripcio] = useState('');
+  const [pendent, setPendent] = useState<PaquetImportacio | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => desarPerfil(perfil), [perfil]);
@@ -63,6 +68,26 @@ export function NutritionView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Enllaç d'importació (#importa=…): resultat calculat fora de l'app, p. ex. en una conversa amb Claude.
+  useEffect(() => {
+    let paquet: PaquetImportacio | null;
+    try {
+      paquet = llegirPaquetImportacio(window.location.hash);
+    } catch (e) {
+      setMissatge({ text: (e as Error).message, tipus: 'error' });
+      paquet = null;
+    }
+    if (window.location.hash.startsWith('#importa=')) history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (!paquet) return;
+    if (paquet.h) {
+      const [hh, mm] = paquet.h.split(':').map(Number);
+      const d = new Date();
+      d.setHours(hh, mm, 0, 0);
+      setHoraApat(aInputLocal(d));
+    }
+    setPendent(paquet);
+  }, []);
+
   const dataApat = new Date(horaApat);
   const apatsDelDia = apats.filter((a) => mateixDia(new Date(a.hora_apat), dataApat) && new Date(a.hora_apat) < dataApat);
   const acumulat = useMemo(() => sumarApats(apatsDelDia), [apatsDelDia]);
@@ -76,6 +101,19 @@ export function NutritionView() {
   const { previa, propera } = sessionsClau(ctx);
   const modePrevist = determinarMode(ctx);
   const obj = objectiusApat(perfil.pes_kg);
+  useEffect(() => {
+    if (!pendent) return;
+    setPendent(null);
+    try {
+      setResultat(resultatImportat(pendent, ctx));
+      setDesat(false);
+      setMissatge({ text: 'Resultat importat. Revisa\'l i prem «Desar al diari».', tipus: 'info' });
+    } catch (e) {
+      setMissatge({ text: e instanceof ErrorAnalisi ? e.message : String(e), tipus: 'error' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendent]);
+
   const actPerfil = (p: Partial<PerfilIBloc>) => setPerfil((x) => ({ ...x, ...p }));
   const actConfig = (c: Partial<ConfigNutri>) => setConfig((x) => ({ ...x, ...c }));
 
@@ -90,13 +128,13 @@ export function NutritionView() {
   };
 
   const analitzar = async () => {
-    if (!foto) return;
+    if (!foto && !descripcio.trim()) return;
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
     setCarregant(true); setMissatge(null); setResultat(null); setDesat(false);
     try {
-      const { resultat } = await analitzarPlat({ apiKey: config.apiKey, model: config.model, imatge: foto.imatge, ctx, signal: ac.signal });
+      const { resultat } = await analitzarPlat({ apiKey: config.apiKey, model: config.model, imatge: foto?.imatge ?? null, descripcio, ctx, signal: ac.signal });
       setResultat(resultat);
     } catch (e) {
       if (ac.signal.aborted) return;
@@ -108,20 +146,20 @@ export function NutritionView() {
 
   // Mode subscripció: tot passa al xat de Claude, sense cap cost d'API.
   const copiarPerClaude = () => {
-    const text = construirTextXat(ctx);
+    const text = construirTextXat(ctx, descripcio, !!foto);
     setResultat(null); setDesat(false); setRespostaXat('');
     // Totes dues accions dins del mateix toc (iOS ho exigeix per al porta-retalls i per obrir enllaços).
     const copia = navigator.clipboard?.writeText(text);
     window.open('https://claude.ai/new', '_blank');
     (copia ?? Promise.reject())
-      .then(() => setMissatge({ text: 'Text copiat. Enganxa\'l a Claude amb la foto del plat.', tipus: 'info' }))
+      .then(() => setMissatge({ text: foto ? 'Text copiat. Enganxa\'l a Claude amb la foto del plat.' : 'Text copiat. Enganxa\'l a Claude i envia.', tipus: 'info' }))
       .catch(() => setMissatge({ text: "No s'ha pogut copiar automàticament.", tipus: 'error' }));
   };
 
   // Foto feta a l'app → full de compartir d'iOS → app de Claude (foto + text), sense cost d'API.
   const enviarAClaude = () => {
     if (!foto) return;
-    const text = construirTextXat(ctx);
+    const text = construirTextXat(ctx, descripcio, true);
     setResultat(null); setDesat(false); setRespostaXat('');
     // També al porta-retalls: alguns destins del full de compartir descarten el text quan hi ha una imatge.
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -140,12 +178,27 @@ export function NutritionView() {
     }
   };
 
-  const enganxarDelPortaretalls = async () => {
+  const calcularDeText = (text: string) => {
+    setMissatge(null);
     try {
-      setRespostaXat(await navigator.clipboard.readText());
-    } catch {
-      setMissatge({ text: 'Mantén premut el quadre de text i tria «Enganxar».', tipus: 'info' });
+      setResultat(llegirRespostaXat(text, ctx));
+      setDesat(false);
+    } catch (e) {
+      setMissatge({ text: e instanceof ErrorAnalisi ? e.message : String(e), tipus: 'error' });
     }
+  };
+
+  // Un sol toc: llegeix el porta-retalls i calcula.
+  const enganxarICalcular = async () => {
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      setMissatge({ text: 'No puc llegir el porta-retalls: obre «Enganxar a mà», mantén premut el quadre i tria «Enganxar».', tipus: 'info' });
+      return;
+    }
+    setRespostaXat(text);
+    calcularDeText(text);
   };
 
   const llegirResposta = () => {
@@ -385,40 +438,52 @@ export function NutritionView() {
             ? <> · Acumulat abans d'aquest àpat: {acumulat.kcal} kcal, {acumulat.proteina_g} g P, {acumulat.carbohidrats_g} g CHO ({apatsDelDia.length} àpats)</>
             : <> · Sense acumulat: el balanç diari no es calcularà</>}
         </p>
+        <label className="foto">
+          <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
+          <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
+        </label>
+        {foto && (
+          <div className="row">
+            <img className="preview" src={foto.url} alt="Plat a analitzar" />
+            <button className="link" onClick={() => setFoto(null)}>Treure la foto</button>
+          </div>
+        )}
+        <label className="descripcio">{foto ? 'Afegeix detalls (opcional)' : 'No tens foto? Escriu el que has menjat'}
+          <textarea value={descripcio} onChange={(e) => { setDescripcio(e.target.value); setResultat(null); }} rows={3}
+            placeholder="Ex.: 150 g d'arròs bullit, 2 ous ferrats, amanida amb una cullerada d'oli, 1 plàtan" />
+        </label>
         {config.apiKey ? (
-          <>
-            <label className="foto">
-              <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
-              <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
-            </label>
-            {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
-            <div className="row">
-              <button className="primary" disabled={!foto || carregant} onClick={analitzar}>
-                {carregant ? 'Analitzant…' : 'Analitzar plat (API, de pagament)'}
-              </button>
-              {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
-            </div>
-          </>
+          <div className="row">
+            <button className="primary" disabled={(!foto && !descripcio.trim()) || carregant} onClick={analitzar}>
+              {carregant ? 'Analitzant…' : foto ? 'Analitzar plat (API, de pagament)' : 'Analitzar text (API, de pagament)'}
+            </button>
+            {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
+          </div>
         ) : (
           <ol className="passos">
             <li>
-              <label className="foto">
-                <input type="file" accept="image/*" capture="environment" onChange={(e) => triarFoto(e.target.files?.[0])} />
-                <span>{foto ? 'Canviar foto' : 'Fer o triar una foto del plat'}</span>
-              </label>
-              {foto && <img className="preview" src={foto.url} alt="Plat a analitzar" />}
-              <button className="primary" disabled={!foto} onClick={enviarAClaude}>Enviar a Claude</button>
-              <div className="small muted">S'obre el full de compartir: tria Claude. Hi van la foto i el text, i després envies.</div>
-              <button className="link" onClick={copiarPerClaude}>No surt Claude? Copiar el text i obrir claude.ai</button>
+              {foto ? (
+                <>
+                  <button className="primary" onClick={enviarAClaude}>Enviar a Claude</button>
+                  <div className="small muted">S'obre el full de compartir: tria Claude. Hi van la foto i el text, i després envies.</div>
+                  <button className="link" onClick={copiarPerClaude}>No surt Claude? Copiar el text i obrir claude.ai</button>
+                </>
+              ) : (
+                <>
+                  <button className="primary" disabled={!descripcio.trim()} onClick={copiarPerClaude}>Copiar i obrir Claude</button>
+                  <div className="small muted">S'obre claude.ai amb el text copiat: enganxa'l i envia.</div>
+                </>
+              )}
             </li>
-            <li>Copia la resposta de Claude (botó de copiar) i torna aquí.</li>
-            <li>Enganxa-la aquí i calcula:
-              <textarea value={respostaXat} onChange={(e) => setRespostaXat(e.target.value)} rows={4}
-                placeholder="Enganxa aquí la resposta de Claude" aria-label="Resposta de Claude" />
-              <div className="row">
-                <button onClick={enganxarDelPortaretalls}>Enganxar</button>
-                <button className="primary" disabled={!respostaXat.trim()} onClick={llegirResposta}>Calcular resultat</button>
-              </div>
+            <li>A Claude, toca el botó de copiar de la resposta i torna aquí.</li>
+            <li>
+              <button className="primary" onClick={enganxarICalcular}>Enganxar i calcular</button>
+              <details>
+                <summary>Enganxar a mà</summary>
+                <textarea value={respostaXat} onChange={(e) => setRespostaXat(e.target.value)} rows={4}
+                  placeholder="Enganxa aquí la resposta de Claude" aria-label="Resposta de Claude" />
+                <button disabled={!respostaXat.trim()} onClick={llegirResposta}>Calcular</button>
+              </details>
             </li>
           </ol>
         )}

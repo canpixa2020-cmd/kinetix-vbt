@@ -259,3 +259,55 @@ describe('objectiu diari i balanç', () => {
     expect(balancDia(o, m(o.kcal - 50)).estat).toBe('assolit');
   });
 });
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { llegirPaquetImportacio, resultatImportat, textAB64url } from '../src/nutrition/claude';
+
+describe('entrada per text', () => {
+  it('sense foto: el text porta la descripció, ració habitual i confiança màxima mitjana', () => {
+    const t = construirTextXat(ctx(), '2 ous ferrats i pa', false);
+    expect(t).toContain('No hi ha foto');
+    expect(t).toContain('«2 ous ferrats i pa»');
+    expect(t).toContain('"mitjana"');
+    expect(t).not.toContain('foto adjunta');
+  });
+  it('amb foto i detalls: la descripció complementa la foto', () => {
+    const t = construirTextXat(ctx(), 'oli d\'oliva, 1 cullerada', true);
+    expect(t).toContain('foto adjunta');
+    expect(t).toContain('prioritat');
+  });
+  it('sense descripció es manté el text original de foto', () => {
+    expect(construirTextXat(ctx())).toContain('Analitza el plat de la foto adjunta.');
+  });
+});
+
+describe("enllaç d'importació", () => {
+  it('ida i tornada amb accents i post-processament amb el context actual', () => {
+    const hash = '#importa=' + textAB64url(JSON.stringify({ h: '13:30', r: { ...cru(), resum_executiu: 'Arròs i pèsols' } }));
+    const p = llegirPaquetImportacio(hash)!;
+    expect(p.h).toBe('13:30');
+    const r = resultatImportat(p, ctx());
+    expect(r.resum_executiu).toBe('Arròs i pèsols');
+    expect(r.totals.proteina_g).toBe(51);
+  });
+  it('ignora hashes que no són d\'importació i rebutja enllaços malmesos', () => {
+    expect(llegirPaquetImportacio('')).toBeNull();
+    expect(llegirPaquetImportacio('#perfil')).toBeNull();
+    expect(() => llegirPaquetImportacio('#importa=AAAA')).toThrow(/malmès/);
+    expect(() => llegirPaquetImportacio('#importa=' + textAB64url('{"h":"25h","r":{}}'))).toThrow(/hora/);
+    expect(() => resultatImportat({ r: { imatge_valida: true } }, ctx())).toThrow(/estructura/);
+  });
+  it("l'script genera enllaços que l'app llegeix", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'kx-'));
+    const f = join(dir, 'r.json');
+    writeFileSync(f, JSON.stringify(cru()));
+    const url = execFileSync('node', ['scripts/enllac-apat.mjs', f, '08:05']).toString().trim();
+    expect(url).toMatch(/\/nutricio\/#importa=/);
+    const p = llegirPaquetImportacio(url.slice(url.indexOf('#')))!;
+    expect(p.h).toBe('08:05');
+    expect(resultatImportat(p, ctx()).totals.proteina_g).toBe(51);
+  });
+});

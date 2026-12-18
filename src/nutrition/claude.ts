@@ -18,18 +18,22 @@ export class ErrorAnalisi extends Error {}
 export async function analitzarPlat(opts: {
   apiKey: string;
   model: string;
-  imatge: ImatgeB64;
+  imatge?: ImatgeB64 | null;
+  descripcio?: string;
   ctx: ContextApat;
   signal?: AbortSignal;
 }): Promise<{ resultat: ResultatNutricio; cru: ResultatNutricio }> {
   if (!opts.apiKey) throw new ErrorAnalisi("Falta la clau de l'API de Claude (Configuració).");
+  const descripcio = opts.descripcio?.trim() ?? '';
+  if (!opts.imatge && !descripcio) throw new ErrorAnalisi('Fes una foto o descriu el que has menjat.');
   const client = new Anthropic({ apiKey: opts.apiKey, dangerouslyAllowBrowser: true });
 
   const context = contextCalculat(opts.ctx);
   const text =
-    "Analitza el plat de la imatge amb aquest context. Els valors de 'calculat_per_l_app' són definitius: " +
-    'el teu text ha de ser coherent amb ells.\n\n' +
-    JSON.stringify(context, null, 2);
+    (opts.imatge ? 'Analitza el plat de la imatge amb aquest context. ' : 'Analitza l\'àpat descrit amb aquest context. ') +
+    "Els valors de 'calculat_per_l_app' són definitius: el teu text ha de ser coherent amb ells.\n\n" +
+    JSON.stringify(context, null, 2) +
+    (descripcio ? '\n\n' + instruccioDescripcio(descripcio, !!opts.imatge) : '');
 
   let resposta;
   try {
@@ -44,10 +48,12 @@ export async function analitzarPlat(opts: {
         messages: [
           {
             role: 'user',
-            content: [
-              { type: 'image', source: { type: 'base64', media_type: opts.imatge.media_type, data: opts.imatge.data } },
-              { type: 'text', text },
-            ],
+            content: opts.imatge
+              ? [
+                  { type: 'image', source: { type: 'base64', media_type: opts.imatge.media_type, data: opts.imatge.data } },
+                  { type: 'text', text },
+                ]
+              : [{ type: 'text', text }],
           },
         ],
       },
@@ -64,7 +70,7 @@ export async function analitzarPlat(opts: {
     throw e;
   }
 
-  if (resposta.stop_reason === 'refusal') throw new ErrorAnalisi("El model ha refusat analitzar la imatge.");
+  if (resposta.stop_reason === 'refusal') throw new ErrorAnalisi("El model ha refusat analitzar l'àpat.");
   if (resposta.stop_reason === 'max_tokens') throw new ErrorAnalisi('Resposta tallada (max_tokens). Torna-ho a provar.');
   const bloc = resposta.content.find((b) => b.type === 'text');
   if (!bloc || bloc.type !== 'text') throw new ErrorAnalisi('Resposta sense contingut.');
@@ -94,13 +100,71 @@ export async function prepararImatge(file: File): Promise<{ imatge: ImatgeB64; u
 // ---------- Mode subscripció (sense API): l'usuari fa l'anàlisi al xat de Claude ----------
 
 /** Text per enganxar al xat de Claude amb la foto: prompt complet + context calculat per l'app. */
-export function construirTextXat(ctx: ContextApat): string {
+export function construirTextXat(ctx: ContextApat, descripcio?: string, ambFoto = true): string {
+  const d = descripcio?.trim() ?? '';
   return (
     PROMPT +
     '\n\nCONTEXT DE L\'USUARI (els valors de "calculat_per_l_app" són definitius: el teu text ha de ser coherent amb ells):\n' +
     JSON.stringify(contextCalculat(ctx), null, 2) +
-    "\n\nAnalitza el plat de la foto adjunta. Respon NOMÉS amb l'objecte JSON de l'estructura obligatòria, sense cap text abans ni després."
+    '\n\n' +
+    (d ? instruccioDescripcio(d, ambFoto) : 'Analitza el plat de la foto adjunta.') +
+    " Respon NOMÉS amb l'objecte JSON de l'estructura obligatòria, sense cap text abans ni després."
   );
+}
+
+/** Instrucció quan l'usuari descriu l'àpat per text (sense foto, o com a complement de la foto). */
+export function instruccioDescripcio(descripcio: string, ambFoto: boolean): string {
+  if (ambFoto) return `Analitza el plat de la foto adjunta. L'usuari hi afegeix aquesta descripció, que té prioritat sobre el que es veu: «${descripcio}».`;
+  return (
+    `No hi ha foto: l'usuari descriu el que ha menjat: «${descripcio}». ` +
+    'Identifica cada aliment de la descripció; si no diu la quantitat, fes servir una ració habitual i indica-ho a "notes_estimacio". ' +
+    'Si es menciona oli, salsa o una cocció amb greix, comptabilitza-ho com a aliment propi. ' +
+    'Posa "imatge_valida" a true si la descripció és de menjar. El nivell de confiança màxim és "mitjana" (no hi ha cap verificació visual).'
+  );
+}
+
+// ---------- Enllaç d'importació (resultat calculat fora de l'app, p. ex. a una conversa amb Claude) ----------
+
+export interface PaquetImportacio {
+  /** Hora de l'àpat "HH:MM". */
+  h?: string;
+  /** Resposta del model (estructura del prompt). */
+  r: unknown;
+}
+
+function b64urlAText(b64: string): string {
+  const net = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(net + '==='.slice((net.length + 3) % 4));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+
+export function textAB64url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Llegeix "#importa=<base64url(JSON)>" d'un hash d'URL. Retorna null si el hash no és d'importació. */
+export function llegirPaquetImportacio(hash: string): PaquetImportacio | null {
+  const m = /^#?importa=([A-Za-z0-9_-]+)$/.exec(hash.trim());
+  if (!m) return null;
+  let paquet: unknown;
+  try {
+    paquet = JSON.parse(b64urlAText(m[1]));
+  } catch {
+    throw new ErrorAnalisi("L'enllaç d'importació està malmès. Demana'n un de nou.");
+  }
+  if (!paquet || typeof paquet !== 'object' || !('r' in paquet)) throw new ErrorAnalisi("L'enllaç no conté cap resultat.");
+  const p = paquet as PaquetImportacio;
+  if (p.h !== undefined && !/^\d{2}:\d{2}$/.test(p.h)) throw new ErrorAnalisi("L'hora de l'enllaç no és vàlida.");
+  return p;
+}
+
+/** Valida i post-processa el resultat d'un paquet d'importació amb el context actual de l'usuari. */
+export function resultatImportat(p: PaquetImportacio, ctx: ContextApat): ResultatNutricio {
+  if (!esResultatValid(p.r)) throw new ErrorAnalisi("El resultat de l'enllaç no segueix l'estructura esperada.");
+  return postProcessar(p.r as ResultatNutricio, ctx);
 }
 
 /** Llegeix la resposta enganxada del xat (pot venir amb ```json o text al voltant) i la post-processa. */
