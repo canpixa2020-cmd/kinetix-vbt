@@ -106,16 +106,17 @@ th{color:var(--mut);font-weight:500}
       <div class="live" id="live">
         <video id="video" playsinline muted></video>
         <canvas id="overlay"></canvas>
-        <div class="hint" id="hint">Toca el extremo de la barra o el disco para fijar el seguimiento</div>
+        <div class="hint" id="hint">Toca el centro del disco para fijar el seguimiento</div>
         <div class="hint top" id="hint-top" hidden></div>
       </div>
     </div>
 
     <details class="card" id="calib">
       <summary><b>Calibrador de disco (45 cm)</b> <span class="muted small" id="calib-sum"></span></summary>
-      <p class="small muted">Ajusta el radio hasta que el círculo discontinuo coincida con el borde del disco. Un 5 % de error aquí es un 5 % de error en todas las velocidades y en el ROM.</p>
+      <p class="small muted">Al tocar el disco, la app detecta su borde y se calibra sola. Comprueba que el círculo discontinuo coincide con el borde <b>exterior</b> del disco; si no, ajusta el radio. Un 5 % de error aquí es un 5 % de error en todas las velocidades y en el ROM.</p>
+      <p class="small muted">Para medir bien: móvil fijo (trípode o apoyado) a 1,5–3 m, <b>de perfil</b> y perpendicular al disco, a la altura de la barra; el disco entero en la imagen durante todo el recorrido y buena luz.</p>
       <label>Radio del disco en pantalla: <span id="rad-val"></span> px
-        <input type="range" id="rng-rad" min="15" max="240" value="65"></label>
+        <input type="range" id="rng-rad" min="15" max="240" step="0.5" value="65"></label>
       <label>Diámetro real del disco (cm)<input type="number" id="in-diam" step="0.5" min="10" max="60" value="45"></label>
     </details>
 
@@ -321,6 +322,17 @@ class KinetixVBTEngine {
       return;
     }
     this.processKinematics(this.targetPos.y, nowMs);
+  }
+  /** Per a seguidors externs: indica que en aquest frame no s'ha trobat l'objectiu (no s'alimenta la cinemàtica). */
+  markTrackingLost() {
+    var _a, _b;
+    (_b = (_a = this.callbacks).onFrameProcessed) == null ? void 0 : _b.call(_a, {
+      position: { ...this.targetPos },
+      instantVel: 0,
+      phase: this.phase,
+      trail: [...this.trail],
+      trackingLost: true
+    });
   }
   /**
    * També es pot alimentar directament amb coordenades externes (ex. MediaPipe / PoseNet / Simulador)
@@ -678,6 +690,279 @@ function createBarTrajectory(reps, opts) {
   return { yAt, totalSec: total };
 }
 
+function rgbaToGray(rgba, width, height) {
+  const data = new Float32Array(width * height);
+  for (let i = 0, j = 0; i < data.length; i++, j += 4) data[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
+  return { data, width, height };
+}
+function gradients(img) {
+  const { width: w, height: h, data } = img;
+  const b = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    let s = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += data[(y + dy) * w + x + dx];
+    b[y * w + x] = s / 9;
+  }
+  const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  let sum = 0, n = 0;
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    const i = y * w + x;
+    const a = b[i - w - 1], c = b[i - w + 1], d = b[i - 1], f = b[i + 1], g = b[i + w - 1], k = b[i + w + 1];
+    gx[i] = (c + 2 * f + k - a - 2 * d - g) / 8;
+    gy[i] = (g + 2 * b[i + w] + k - a - 2 * b[i - w] - c) / 8;
+    sum += Math.hypot(gx[i], gy[i]);
+    n++;
+  }
+  return { gx, gy, meanMag: n ? sum / n : 1 };
+}
+const N_ANG = 64;
+const COS = new Float32Array(N_ANG), SIN = new Float32Array(N_ANG);
+for (let i = 0; i < N_ANG; i++) {
+  COS[i] = Math.cos(2 * Math.PI * i / N_ANG);
+  SIN[i] = Math.sin(2 * Math.PI * i / N_ANG);
+}
+function detectPlate(img, tapX, tapY) {
+  const { width: w, height: h } = img;
+  const { gx, gy, meanMag } = gradients(img);
+  const cap = meanMag * 4 + 4;
+  const m = Math.min(w, h);
+  const rMin = Math.max(6, m * 0.05), rMax = m * 0.49;
+  const score = (cx, cy, rx2, ry2, sel = 0) => {
+    let s = 0, n = 0;
+    for (let a = 0; a < N_ANG; a++) {
+      const c = COS[a], sn = SIN[a];
+      if (sel === 1 && Math.abs(sn) < 0.6) continue;
+      if (sel === 2 && Math.abs(c) < 0.6) continue;
+      const x = Math.round(cx + rx2 * c), y = Math.round(cy + ry2 * sn);
+      n++;
+      if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+      const i = y * w + x;
+      const gr = Math.abs(gx[i] * c + gy[i] * sn), gt = Math.abs(-gx[i] * sn + gy[i] * c);
+      s += Math.min(cap, Math.max(0, gr - gt));
+    }
+    return n ? s / n / meanMag : 0;
+  };
+  const D = Math.max(10, Math.round(m * 0.22));
+  let best = { cx: tapX, cy: tapY, r: 0, s: 0 };
+  for (let cy = Math.max(2, tapY - D); cy <= Math.min(h - 3, tapY + D); cy += 2) {
+    for (let cx = Math.max(2, tapX - D); cx <= Math.min(w - 3, tapX + D); cx += 2) {
+      for (let r = rMin; r <= rMax; r *= 1.04) {
+        const s = score(cx, cy, r, r);
+        if (s > best.s) best = { cx, cy, r, s };
+      }
+    }
+  }
+  if (best.s < 0.9) return { found: false, cx: tapX, cy: tapY, rx: 0, ry: 0, score: best.s };
+  const refineAt = (r0) => {
+    let b = { cx: best.cx, cy: best.cy, r: r0, s: 0 };
+    for (let cy = best.cy - 3; cy <= best.cy + 3; cy += 1)
+      for (let cx = best.cx - 3; cx <= best.cx + 3; cx += 1) {
+        const s = score(cx, cy, r0, r0);
+        if (s > b.s) b = { cx, cy, r: r0, s };
+      }
+    return b;
+  };
+  const prof = [];
+  for (let r = rMin; r <= rMax; r *= 1.02) prof.push({ r, s: score(best.cx, best.cy, r, r) });
+  const maxS = Math.max(...prof.map((p) => p.s));
+  let outer = prof.reduce((a, p) => p.s > a.s ? p : a, prof[0]);
+  for (let i = prof.length - 2; i >= 1; i--) {
+    const p = prof[i];
+    if (p.s >= 0.5 * maxS && p.s >= prof[i - 1].s && p.s >= prof[i + 1].s) {
+      outer = p;
+      break;
+    }
+  }
+  let fit = refineAt(outer.r);
+  let fx = fit.cx, fy = fit.cy, fr = fit.r, fs = fit.s;
+  for (let it = 0; it < 2; it++) {
+    const step = it === 0 ? 0.5 : 0.25;
+    for (let cy = fy - 1.5; cy <= fy + 1.5; cy += step)
+      for (let cx = fx - 1.5; cx <= fx + 1.5; cx += step)
+        for (let r = fr * 0.96; r <= fr * 1.04; r += Math.max(0.25, fr * 5e-3)) {
+          const s = score(cx, cy, r, r);
+          if (s > fs) {
+            fs = s;
+            fx = cx;
+            fy = cy;
+            fr = r;
+          }
+        }
+  }
+  fit = { cx: fx, cy: fy, r: fr, s: fs };
+  const axis = (sel) => {
+    let br = fr, bs = -1;
+    for (let r = fr * 0.85; r <= fr * 1.15; r += Math.max(0.25, fr * 4e-3)) {
+      const s = sel === 1 ? score(fx, fy, fr, r, 1) : score(fx, fy, r, fr, 2);
+      if (s > bs) {
+        bs = s;
+        br = r;
+      }
+    }
+    return br;
+  };
+  const ry = axis(1), rx = axis(2);
+  return { found: true, cx: fx, cy: fy, rx, ry, score: fit.s };
+}
+const _PlateTracker = class _PlateTracker {
+  constructor(sampler) {
+    this.cx = 0;
+    this.cy = 0;
+    // centre (px de vídeo)
+    this.vx = 0;
+    this.vy = 0;
+    // px de vídeo / frame
+    this.r = 0;
+    // radi del disc (px de vídeo)
+    this.s = 1;
+    // px de seguiment per px de vídeo
+    this.T = 0;
+    this.half = 0;
+    this.maskIdx = new Int32Array(0);
+    this.anchor = new Float32Array(0);
+    this.adaptive = new Float32Array(0);
+    this.tmpl = new Float32Array(0);
+    // plantilla normalitzada (mitjana 0, norma 1) sobre la màscara
+    this.lost = 0;
+    this.active = false;
+    this.lastScore = 0;
+    this.sampler = sampler;
+  }
+  get radius() {
+    return this.r;
+  }
+  get position() {
+    return { x: this.cx, y: this.cy };
+  }
+  init(cx, cy, radiusPx) {
+    const RT = _PlateTracker.RT;
+    this.cx = cx;
+    this.cy = cy;
+    this.vx = 0;
+    this.vy = 0;
+    this.lost = 0;
+    this.r = Math.max(4, radiusPx);
+    this.s = RT / this.r;
+    this.half = Math.ceil(RT * 1.1);
+    this.T = 2 * this.half + 1;
+    const T = this.T, mr = RT * 1.08, idx = [];
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) if ((x - this.half) ** 2 + (y - this.half) ** 2 <= mr * mr) idx.push(y * T + x);
+    this.maskIdx = Int32Array.from(idx);
+    this.anchor = this.grabPatch(cx, cy);
+    this.adaptive = this.anchor.slice();
+    this.rebuildTemplate();
+    this.active = true;
+    this.lastScore = 1;
+  }
+  grabPatch(cx, cy) {
+    const T = this.T, s = this.s;
+    const img = this.sampler(cx - (this.half + 0.5) / s, cy - (this.half + 0.5) / s, T / s, T / s, T, T);
+    return img.data.slice(0, T * T);
+  }
+  rebuildTemplate() {
+    const n = this.maskIdx.length, t = new Float32Array(this.T * this.T);
+    let mean = 0;
+    for (let k = 0; k < n; k++) {
+      const i = this.maskIdx[k];
+      t[i] = 0.6 * this.anchor[i] + 0.4 * this.adaptive[i];
+      mean += t[i];
+    }
+    mean /= n;
+    let ss = 0;
+    for (let k = 0; k < n; k++) {
+      const i = this.maskIdx[k];
+      t[i] -= mean;
+      ss += t[i] * t[i];
+    }
+    const norm = Math.sqrt(ss) || 1;
+    for (let k = 0; k < n; k++) t[this.maskIdx[k]] /= norm;
+    this.tmpl = t;
+  }
+  /** Processa el frame actual (a través del sampler). */
+  update() {
+    if (!this.active) return { ok: false, x: this.cx, y: this.cy, score: 0 };
+    const RT = _PlateTracker.RT, s = this.s, T = this.T;
+    const wide = this.lost > 0;
+    const mx = Math.ceil(RT * (wide ? 0.9 : 0.4)), my = Math.ceil(RT * (wide ? 1.6 : 0.7));
+    const px = this.cx + (wide ? 0 : this.vx), py = this.cy + (wide ? 0 : this.vy);
+    const RW = T + 2 * mx, RH = T + 2 * my;
+    const roi = this.sampler(px - (this.half + mx + 0.5) / s, py - (this.half + my + 0.5) / s, RW / s, RH / s, RW, RH).data;
+    const n = this.maskIdx.length, mask = this.maskIdx, tm = this.tmpl;
+    const off = new Int32Array(n);
+    for (let k = 0; k < n; k++) {
+      const i = mask[k];
+      off[k] = Math.floor(i / T) * RW + i % T;
+    }
+    const W = 2 * mx + 1, H = 2 * my + 1, ncc = new Float32Array(W * H);
+    let bi = 0, bv = -2;
+    for (let dy = 0; dy < H; dy++) {
+      for (let dx = 0; dx < W; dx++) {
+        const base = dy * RW + dx;
+        let si = 0, si2 = 0, st = 0;
+        for (let k = 0; k < n; k++) {
+          const v = roi[base + off[k]];
+          si += v;
+          si2 += v * v;
+          st += v * tm[mask[k]];
+        }
+        const varI = si2 - si * si / n;
+        const c = varI > 1e-3 ? st / Math.sqrt(varI) : 0;
+        ncc[dy * W + dx] = c;
+        if (c > bv) {
+          bv = c;
+          bi = dy * W + dx;
+        }
+      }
+    }
+    this.lastScore = bv;
+    const threshold = wide ? 0.55 : 0.4;
+    if (bv < threshold) {
+      this.lost++;
+      this.vx = 0;
+      this.vy = 0;
+      return { ok: false, x: this.cx, y: this.cy, score: bv };
+    }
+    const bx = bi % W, by = Math.floor(bi / W);
+    const sub = (a, b, c) => {
+      const d = a - 2 * b + c;
+      return d < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / d)) : 0;
+    };
+    const ox = bx > 0 && bx < W - 1 ? sub(ncc[by * W + bx - 1], bv, ncc[by * W + bx + 1]) : 0;
+    const oy = by > 0 && by < H - 1 ? sub(ncc[(by - 1) * W + bx], bv, ncc[(by + 1) * W + bx]) : 0;
+    const nx = px + (bx - mx + ox) / s, ny = py + (by - my + oy) / s;
+    if (this.lost === 0) {
+      this.vx = Math.max(-mx / s, Math.min(mx / s, 0.8 * (nx - this.cx)));
+      this.vy = Math.max(-my / s, Math.min(my / s, 0.9 * (ny - this.cy)));
+    } else {
+      this.vx = 0;
+      this.vy = 0;
+    }
+    this.cx = nx;
+    this.cy = ny;
+    this.lost = 0;
+    if (bv > 0.85) {
+      const p = this.grabPatch(nx, ny);
+      for (let k = 0; k < n; k++) {
+        const i = mask[k];
+        this.adaptive[i] = 0.92 * this.adaptive[i] + 0.08 * p[i];
+      }
+      this.rebuildTemplate();
+    }
+    return { ok: true, x: nx, y: ny, score: bv };
+  }
+};
+_PlateTracker.RT = 24;
+let PlateTracker = _PlateTracker;
+function refinePlate(sampler, cx, cy, r, maxR = 64) {
+  const s = Math.min(1, maxR / r);
+  const half = Math.ceil(1.35 * r * s), size = 2 * half + 1;
+  const img = sampler(cx - (half + 0.5) / s, cy - (half + 0.5) / s, size / s, size / s, size, size);
+  const f = detectPlate(img, half, half);
+  const ok = f.found && Math.abs(f.ry / s - r) / r < 0.2 && Math.hypot(f.cx - half, f.cy - half) / s < 0.3 * r;
+  if (!ok) return { found: false, cx, cy, rx: r, ry: r, score: f.score };
+  return { found: true, cx: cx + (f.cx - half) / s, cy: cy + (f.cy - half) / s, rx: f.rx / s, ry: f.ry / s, score: f.score };
+}
+
 
 /* =====================================================================
  * Datos: ejercicios, zonas y velocidades
@@ -756,7 +1041,7 @@ const S = {
   view: 'rec',
   sets: readLS(SETS_KEY, []),
   prefs: Object.assign({ exercise: 'Sentadilla', kg: 60, goal: 'libre', src: 'camera', voice: true, radius: 65, diam: 45, histEx: 'Sentadilla', days: 21, incSim: false }, readLS(PREFS_KEY, {})),
-  recording: false, reps: [], cutAnnounced: false, locked: false, lastImage: null,
+  recording: false, reps: [], cutAnnounced: false, locked: false, tracker: null, trackScore: 0, vw: 0, vh: 0,
   box: { w: 360, h: 270 }, telemetry: null, fps: 0, camInfo: '', stream: null, sim: null, loopIds: { cam: 0, sim: 0, draw: 0 }
 };
 if (!EXERCISES[S.prefs.exercise]) S.prefs.exercise = 'Sentadilla';
@@ -854,9 +1139,22 @@ function onRep(rep) {
 /* =====================================================================
  * Cámara (60 fps escalonado) y seguimiento
  * ===================================================================== */
-const PROC_W = 180;
-const procCanvas = document.createElement('canvas');
-const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+// Seguimiento por forma: se recorta una zona a resolución completa de la cámara alrededor del disco.
+const trkCanvas = document.createElement('canvas');
+const trkCtx = trkCanvas.getContext('2d', { willReadFrequently: true });
+/** Devuelve en grises el rectángulo (sx, sy, sw, sh) del vídeo reescalado a dw×dh (fuera del vídeo: gris medio). */
+function videoSampler(sx, sy, sw, sh, dw, dh) {
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (trkCanvas.width !== dw || trkCanvas.height !== dh) { trkCanvas.width = dw; trkCanvas.height = dh; }
+  trkCtx.imageSmoothingEnabled = true; trkCtx.imageSmoothingQuality = 'high';
+  trkCtx.fillStyle = '#808080'; trkCtx.fillRect(0, 0, dw, dh);
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(vw, sx + sw), y1 = Math.min(vh, sy + sh);
+  if (x1 > x0 && y1 > y0) {
+    const kx = dw / sw, ky = dh / sh;
+    trkCtx.drawImage(video, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * kx, (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky);
+  }
+  return rgbaToGray(trkCtx.getImageData(0, 0, dw, dh).data, dw, dh);
+}
 
 async function openCamera60() {
   const base = { facingMode: { ideal: 'environment' } };
@@ -892,7 +1190,7 @@ async function startCamera() {
   stopSources();
   const video = $('video');
   video.hidden = false;
-  S.locked = false; updateHint();
+  S.locked = false; S.tracker = null; updateHint();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('hint').textContent = 'Este navegador no permite usar la cámara. Usa el Modo Simulador.';
     return;
@@ -908,12 +1206,13 @@ async function startCamera() {
     const onFrame = (ts) => {
       const vw = video.videoWidth, vh = video.videoHeight;
       if (!vw || !vh) return;
-      const ph = Math.round(PROC_W * vh / vw);
-      if (procCanvas.width !== PROC_W || procCanvas.height !== ph) { procCanvas.width = PROC_W; procCanvas.height = ph; }
-      procCtx.drawImage(video, 0, 0, PROC_W, ph);
-      const img = procCtx.getImageData(0, 0, PROC_W, ph);
-      S.lastImage = img;
-      engine.processVideoFrame(img, S.box.w, S.box.h, ts);
+      S.vw = vw; S.vh = vh;
+      if (S.tracker && S.tracker.active) {
+        const r = S.tracker.update();
+        S.trackScore = r.score;
+        if (r.ok) engine.feedExternalCoordinates(r.x * S.box.w / vw, r.y * S.box.h / vh, ts);
+        else engine.markTrackingLost();
+      }
       frames++;
       const now = performance.now();
       if (now - t0 >= 1000) { S.fps = Math.round(frames * 1000 / (now - t0)); frames = 0; t0 = now; renderFps(); }
@@ -932,29 +1231,45 @@ async function startCamera() {
 
 function stopSources() {
   if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; }
+  S.tracker = null;
   cancelAnimationFrame(S.loopIds.cam); cancelAnimationFrame(S.loopIds.sim);
   S.sim = null;
 }
 
-/** Toque sobre el vídeo: fija el punto y toma su color para el seguimiento. */
+/** Toque sobre el disco: detecta su borde (calibración automática) y arranca el seguimiento por forma. */
 function onLiveTap(e) {
   if (S.prefs.src !== 'camera') return;
-  const r = $('live').getBoundingClientRect();
-  const x = e.clientX - r.left, y = e.clientY - r.top;
-  const img = S.lastImage;
-  if (!img) { showTopHint('La cámara aún no está lista. Vuelve a tocar en un segundo.'); return; }
-  const px = Math.round(x / S.box.w * img.width), py = Math.round(y / S.box.h * img.height);
-  let rr = 0, gg = 0, bb = 0, n = 0;
-  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-    const sx = px + dx, sy = py + dy;
-    if (sx < 0 || sy < 0 || sx >= img.width || sy >= img.height) continue;
-    const i = (sy * img.width + sx) * 4; rr += img.data[i]; gg += img.data[i + 1]; bb += img.data[i + 2]; n++;
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (!S.stream || !vw || !vh) { showTopHint('La cámara aún no está lista. Vuelve a tocar en un segundo.'); return; }
+  const rect = $('live').getBoundingClientRect();
+  const vx = (e.clientX - rect.left) / S.box.w * vw, vy = (e.clientY - rect.top) / S.box.h * vh;
+  // Detección sobre una copia reducida (lado corto 240 px) de todo el fotograma.
+  const k = 240 / Math.min(vw, vh);
+  const img = videoSampler(0, 0, vw, vh, Math.round(vw * k), Math.round(vh * k));
+  const fit = detectPlate(img, Math.round(vx * k), Math.round(vy * k));
+  if (!S.tracker) S.tracker = new PlateTracker(videoSampler);
+  const toDisp = S.box.h / vh;
+  let cx = vx, cy = vy;
+  const onPlate = fit.found && Math.hypot(fit.cx / k - vx, fit.cy / k - vy) < 1.15 * fit.ry / k;
+  if (onPlate) {
+    // 2ª pasada sobre un recorte a resolución completa para afinar centro y radio (calibración).
+    const ref = refinePlate(videoSampler, fit.cx / k, fit.cy / k, fit.ry / k);
+    const f = ref.found ? ref : { cx: fit.cx / k, cy: fit.cy / k, rx: fit.rx / k, ry: fit.ry / k };
+    cx = f.cx; cy = f.cy;
+    const ry = f.ry;
+    S.prefs.radius = Math.round(ry * toDisp * 10) / 10;
+    engine.setPlateCalibration(ry * toDisp, S.prefs.diam);
+    savePrefs();
+    S.tracker.init(cx, cy, ry);
+    const oval = Math.abs(1 - f.rx / f.ry) > 0.12;
+    showTopHint(oval ? 'El disco se ve ovalado: pon el móvil perpendicular al disco (de perfil) para medir bien.' : '');
+    toast(`Disco detectado y calibrado (${S.prefs.diam} cm = ${Math.round(ry * 2)} px de cámara). Comprueba que el círculo azul coincide con el borde.`);
+  } else {
+    // Sin borde claro: sigue la zona tocada (por forma) con la calibración manual.
+    S.tracker.init(vx, vy, Math.max(12, S.prefs.radius / toDisp));
+    showTopHint('No veo el borde del disco. Toca el centro del disco, entero en la imagen y con el móvil de perfil. Mientras, sigo la zona tocada con la calibración manual.');
   }
-  if (!n) return;
-  const color = { r: rr / n, g: gg / n, b: bb / n };
-  const sat = Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
-  showTopHint(sat < 45 ? 'Color poco distintivo: pega una pegatina de color vivo en el extremo de la barra o el disco.' : '');
-  engine.lockTarget(x, y, color);
+  engine.lockTarget(cx * S.box.w / vw, cy * toDisp);
   S.locked = true; updateHint(); renderControls();
 }
 function showTopHint(msg) { const h = $('hint-top'); h.textContent = msg; h.hidden = !msg; }
@@ -962,7 +1277,7 @@ function updateHint() {
   const h = $('hint');
   if (S.prefs.src === 'sim') { h.hidden = true; return; }
   h.hidden = S.locked;
-  if (!S.locked) h.textContent = 'Toca el extremo de la barra o el disco para fijar el seguimiento';
+  if (!S.locked) h.textContent = 'Toca el centro del disco para fijar el seguimiento';
 }
 
 /* =====================================================================
@@ -1139,6 +1454,7 @@ function renderControls() {
 }
 function renderFps() {
   $('fps-info').textContent = `${S.fps} fps` + (S.prefs.src === 'camera' && S.camInfo ? ` · cámara ${S.camInfo}` : '') +
+    (S.prefs.src === 'camera' && S.tracker && S.tracker.active ? ` · seguimiento ${Math.round(Math.max(0, S.trackScore) * 100)} %` : '') +
     (S.prefs.src === 'camera' && S.fps && S.fps < 50 ? ' · <50 fps: las reps rápidas pueden salir más lentas' : '');
 }
 function renderTargetCard() {

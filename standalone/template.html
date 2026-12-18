@@ -106,16 +106,17 @@ th{color:var(--mut);font-weight:500}
       <div class="live" id="live">
         <video id="video" playsinline muted></video>
         <canvas id="overlay"></canvas>
-        <div class="hint" id="hint">Toca el extremo de la barra o el disco para fijar el seguimiento</div>
+        <div class="hint" id="hint">Toca el centro del disco para fijar el seguimiento</div>
         <div class="hint top" id="hint-top" hidden></div>
       </div>
     </div>
 
     <details class="card" id="calib">
       <summary><b>Calibrador de disco (45 cm)</b> <span class="muted small" id="calib-sum"></span></summary>
-      <p class="small muted">Ajusta el radio hasta que el círculo discontinuo coincida con el borde del disco. Un 5 % de error aquí es un 5 % de error en todas las velocidades y en el ROM.</p>
+      <p class="small muted">Al tocar el disco, la app detecta su borde y se calibra sola. Comprueba que el círculo discontinuo coincide con el borde <b>exterior</b> del disco; si no, ajusta el radio. Un 5 % de error aquí es un 5 % de error en todas las velocidades y en el ROM.</p>
+      <p class="small muted">Para medir bien: móvil fijo (trípode o apoyado) a 1,5–3 m, <b>de perfil</b> y perpendicular al disco, a la altura de la barra; el disco entero en la imagen durante todo el recorrido y buena luz.</p>
       <label>Radio del disco en pantalla: <span id="rad-val"></span> px
-        <input type="range" id="rng-rad" min="15" max="240" value="65"></label>
+        <input type="range" id="rng-rad" min="15" max="240" step="0.5" value="65"></label>
       <label>Diámetro real del disco (cm)<input type="number" id="in-diam" step="0.5" min="10" max="60" value="45"></label>
     </details>
 
@@ -197,6 +198,7 @@ th{color:var(--mut);font-weight:500}
 
 /* Simulador de trayectoria de barra */
 /*__SIM__*/
+/*__TRACKER__*/
 
 /* =====================================================================
  * Datos: ejercicios, zonas y velocidades
@@ -275,7 +277,7 @@ const S = {
   view: 'rec',
   sets: readLS(SETS_KEY, []),
   prefs: Object.assign({ exercise: 'Sentadilla', kg: 60, goal: 'libre', src: 'camera', voice: true, radius: 65, diam: 45, histEx: 'Sentadilla', days: 21, incSim: false }, readLS(PREFS_KEY, {})),
-  recording: false, reps: [], cutAnnounced: false, locked: false, lastImage: null,
+  recording: false, reps: [], cutAnnounced: false, locked: false, tracker: null, trackScore: 0, vw: 0, vh: 0,
   box: { w: 360, h: 270 }, telemetry: null, fps: 0, camInfo: '', stream: null, sim: null, loopIds: { cam: 0, sim: 0, draw: 0 }
 };
 if (!EXERCISES[S.prefs.exercise]) S.prefs.exercise = 'Sentadilla';
@@ -373,9 +375,22 @@ function onRep(rep) {
 /* =====================================================================
  * Cámara (60 fps escalonado) y seguimiento
  * ===================================================================== */
-const PROC_W = 180;
-const procCanvas = document.createElement('canvas');
-const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+// Seguimiento por forma: se recorta una zona a resolución completa de la cámara alrededor del disco.
+const trkCanvas = document.createElement('canvas');
+const trkCtx = trkCanvas.getContext('2d', { willReadFrequently: true });
+/** Devuelve en grises el rectángulo (sx, sy, sw, sh) del vídeo reescalado a dw×dh (fuera del vídeo: gris medio). */
+function videoSampler(sx, sy, sw, sh, dw, dh) {
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (trkCanvas.width !== dw || trkCanvas.height !== dh) { trkCanvas.width = dw; trkCanvas.height = dh; }
+  trkCtx.imageSmoothingEnabled = true; trkCtx.imageSmoothingQuality = 'high';
+  trkCtx.fillStyle = '#808080'; trkCtx.fillRect(0, 0, dw, dh);
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(vw, sx + sw), y1 = Math.min(vh, sy + sh);
+  if (x1 > x0 && y1 > y0) {
+    const kx = dw / sw, ky = dh / sh;
+    trkCtx.drawImage(video, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * kx, (y0 - sy) * ky, (x1 - x0) * kx, (y1 - y0) * ky);
+  }
+  return rgbaToGray(trkCtx.getImageData(0, 0, dw, dh).data, dw, dh);
+}
 
 async function openCamera60() {
   const base = { facingMode: { ideal: 'environment' } };
@@ -411,7 +426,7 @@ async function startCamera() {
   stopSources();
   const video = $('video');
   video.hidden = false;
-  S.locked = false; updateHint();
+  S.locked = false; S.tracker = null; updateHint();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('hint').textContent = 'Este navegador no permite usar la cámara. Usa el Modo Simulador.';
     return;
@@ -427,12 +442,13 @@ async function startCamera() {
     const onFrame = (ts) => {
       const vw = video.videoWidth, vh = video.videoHeight;
       if (!vw || !vh) return;
-      const ph = Math.round(PROC_W * vh / vw);
-      if (procCanvas.width !== PROC_W || procCanvas.height !== ph) { procCanvas.width = PROC_W; procCanvas.height = ph; }
-      procCtx.drawImage(video, 0, 0, PROC_W, ph);
-      const img = procCtx.getImageData(0, 0, PROC_W, ph);
-      S.lastImage = img;
-      engine.processVideoFrame(img, S.box.w, S.box.h, ts);
+      S.vw = vw; S.vh = vh;
+      if (S.tracker && S.tracker.active) {
+        const r = S.tracker.update();
+        S.trackScore = r.score;
+        if (r.ok) engine.feedExternalCoordinates(r.x * S.box.w / vw, r.y * S.box.h / vh, ts);
+        else engine.markTrackingLost();
+      }
       frames++;
       const now = performance.now();
       if (now - t0 >= 1000) { S.fps = Math.round(frames * 1000 / (now - t0)); frames = 0; t0 = now; renderFps(); }
@@ -451,29 +467,45 @@ async function startCamera() {
 
 function stopSources() {
   if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; }
+  S.tracker = null;
   cancelAnimationFrame(S.loopIds.cam); cancelAnimationFrame(S.loopIds.sim);
   S.sim = null;
 }
 
-/** Toque sobre el vídeo: fija el punto y toma su color para el seguimiento. */
+/** Toque sobre el disco: detecta su borde (calibración automática) y arranca el seguimiento por forma. */
 function onLiveTap(e) {
   if (S.prefs.src !== 'camera') return;
-  const r = $('live').getBoundingClientRect();
-  const x = e.clientX - r.left, y = e.clientY - r.top;
-  const img = S.lastImage;
-  if (!img) { showTopHint('La cámara aún no está lista. Vuelve a tocar en un segundo.'); return; }
-  const px = Math.round(x / S.box.w * img.width), py = Math.round(y / S.box.h * img.height);
-  let rr = 0, gg = 0, bb = 0, n = 0;
-  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-    const sx = px + dx, sy = py + dy;
-    if (sx < 0 || sy < 0 || sx >= img.width || sy >= img.height) continue;
-    const i = (sy * img.width + sx) * 4; rr += img.data[i]; gg += img.data[i + 1]; bb += img.data[i + 2]; n++;
+  const video = $('video'), vw = video.videoWidth, vh = video.videoHeight;
+  if (!S.stream || !vw || !vh) { showTopHint('La cámara aún no está lista. Vuelve a tocar en un segundo.'); return; }
+  const rect = $('live').getBoundingClientRect();
+  const vx = (e.clientX - rect.left) / S.box.w * vw, vy = (e.clientY - rect.top) / S.box.h * vh;
+  // Detección sobre una copia reducida (lado corto 240 px) de todo el fotograma.
+  const k = 240 / Math.min(vw, vh);
+  const img = videoSampler(0, 0, vw, vh, Math.round(vw * k), Math.round(vh * k));
+  const fit = detectPlate(img, Math.round(vx * k), Math.round(vy * k));
+  if (!S.tracker) S.tracker = new PlateTracker(videoSampler);
+  const toDisp = S.box.h / vh;
+  let cx = vx, cy = vy;
+  const onPlate = fit.found && Math.hypot(fit.cx / k - vx, fit.cy / k - vy) < 1.15 * fit.ry / k;
+  if (onPlate) {
+    // 2ª pasada sobre un recorte a resolución completa para afinar centro y radio (calibración).
+    const ref = refinePlate(videoSampler, fit.cx / k, fit.cy / k, fit.ry / k);
+    const f = ref.found ? ref : { cx: fit.cx / k, cy: fit.cy / k, rx: fit.rx / k, ry: fit.ry / k };
+    cx = f.cx; cy = f.cy;
+    const ry = f.ry;
+    S.prefs.radius = Math.round(ry * toDisp * 10) / 10;
+    engine.setPlateCalibration(ry * toDisp, S.prefs.diam);
+    savePrefs();
+    S.tracker.init(cx, cy, ry);
+    const oval = Math.abs(1 - f.rx / f.ry) > 0.12;
+    showTopHint(oval ? 'El disco se ve ovalado: pon el móvil perpendicular al disco (de perfil) para medir bien.' : '');
+    toast(`Disco detectado y calibrado (${S.prefs.diam} cm = ${Math.round(ry * 2)} px de cámara). Comprueba que el círculo azul coincide con el borde.`);
+  } else {
+    // Sin borde claro: sigue la zona tocada (por forma) con la calibración manual.
+    S.tracker.init(vx, vy, Math.max(12, S.prefs.radius / toDisp));
+    showTopHint('No veo el borde del disco. Toca el centro del disco, entero en la imagen y con el móvil de perfil. Mientras, sigo la zona tocada con la calibración manual.');
   }
-  if (!n) return;
-  const color = { r: rr / n, g: gg / n, b: bb / n };
-  const sat = Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
-  showTopHint(sat < 45 ? 'Color poco distintivo: pega una pegatina de color vivo en el extremo de la barra o el disco.' : '');
-  engine.lockTarget(x, y, color);
+  engine.lockTarget(cx * S.box.w / vw, cy * toDisp);
   S.locked = true; updateHint(); renderControls();
 }
 function showTopHint(msg) { const h = $('hint-top'); h.textContent = msg; h.hidden = !msg; }
@@ -481,7 +513,7 @@ function updateHint() {
   const h = $('hint');
   if (S.prefs.src === 'sim') { h.hidden = true; return; }
   h.hidden = S.locked;
-  if (!S.locked) h.textContent = 'Toca el extremo de la barra o el disco para fijar el seguimiento';
+  if (!S.locked) h.textContent = 'Toca el centro del disco para fijar el seguimiento';
 }
 
 /* =====================================================================
@@ -658,6 +690,7 @@ function renderControls() {
 }
 function renderFps() {
   $('fps-info').textContent = `${S.fps} fps` + (S.prefs.src === 'camera' && S.camInfo ? ` · cámara ${S.camInfo}` : '') +
+    (S.prefs.src === 'camera' && S.tracker && S.tracker.active ? ` · seguimiento ${Math.round(Math.max(0, S.trackScore) * 100)} %` : '') +
     (S.prefs.src === 'camera' && S.fps && S.fps < 50 ? ' · <50 fps: las reps rápidas pueden salir más lentas' : '');
 }
 function renderTargetCard() {

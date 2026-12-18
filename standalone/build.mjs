@@ -8,8 +8,8 @@ const js = (file) =>
     .replace(/^import .*$/gm, '');
 
 const tpl = readFileSync('standalone/template.html', 'utf8');
-const out = tpl.replace('/*__ENGINE__*/', () => js('src/engine/kinetix-vbt-engine.ts')).replace('/*__SIM__*/', () => js('src/sim/barSimulator.ts'));
-if (/export\s*\{|__ENGINE__|__SIM__/.test(out)) throw new Error('Build incompleto');
+const out = tpl.replace('/*__ENGINE__*/', () => js('src/engine/kinetix-vbt-engine.ts')).replace('/*__SIM__*/', () => js('src/sim/barSimulator.ts')).replace('/*__TRACKER__*/', () => js('src/engine/plateTracker.ts'));
+if (/export\s*\{|__ENGINE__|__SIM__|__TRACKER__/.test(out)) throw new Error('Build incompleto');
 writeFileSync('standalone/index.html', out);
 
 rmSync('site', { recursive: true, force: true });

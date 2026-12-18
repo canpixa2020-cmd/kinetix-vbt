@@ -240,6 +240,17 @@ export class KinetixVBTEngine {
     this.processKinematics(this.targetPos.y, nowMs);
   }
 
+  /** Per a seguidors externs: indica que en aquest frame no s'ha trobat l'objectiu (no s'alimenta la cinemàtica). */
+  public markTrackingLost(): void {
+    this.callbacks.onFrameProcessed?.({
+      position: { ...this.targetPos },
+      instantVel: 0,
+      phase: this.phase,
+      trail: [...this.trail],
+      trackingLost: true,
+    });
+  }
+
   /**
    * També es pot alimentar directament amb coordenades externes (ex. MediaPipe / PoseNet / Simulador)
    */
