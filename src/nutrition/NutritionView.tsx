@@ -114,6 +114,8 @@ export function NutritionView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendent]);
 
+  const nomXat = config.assistent === 'gemini' ? 'Gemini' : 'Claude';
+  const urlXat = config.assistent === 'gemini' ? 'https://gemini.google.com/app' : 'https://claude.ai/new';
   const actPerfil = (p: Partial<PerfilIBloc>) => setPerfil((x) => ({ ...x, ...p }));
   const actConfig = (c: Partial<ConfigNutri>) => setConfig((x) => ({ ...x, ...c }));
 
@@ -150,9 +152,9 @@ export function NutritionView() {
     setResultat(null); setDesat(false); setRespostaXat('');
     // Totes dues accions dins del mateix toc (iOS ho exigeix per al porta-retalls i per obrir enllaços).
     const copia = navigator.clipboard?.writeText(text);
-    window.open('https://claude.ai/new', '_blank');
+    window.open(urlXat, '_blank');
     (copia ?? Promise.reject())
-      .then(() => setMissatge({ text: foto ? 'Text copiat. Enganxa\'l a Claude amb la foto del plat.' : 'Text copiat. Enganxa\'l a Claude i envia.', tipus: 'info' }))
+      .then(() => setMissatge({ text: foto ? 'Text copiat. Enganxa\'l a ' + nomXat + ' amb la foto del plat.' : 'Text copiat. Enganxa\'l a ' + nomXat + ' i envia.', tipus: 'info' }))
       .catch(() => setMissatge({ text: "No s'ha pogut copiar automàticament.", tipus: 'error' }));
   };
 
@@ -170,11 +172,11 @@ export function NutritionView() {
     const dades = { files: [fitxer], text };
     if (navigator.canShare?.(dades)) {
       navigator.share(dades)
-        .then(() => setMissatge({ text: "Enviat. A Claude, si el text no hi és, enganxa'l (ja està copiat) i envia.", tipus: 'info' }))
-        .catch((e) => { if (e?.name !== 'AbortError') setMissatge({ text: "No s'ha pogut compartir. Fes servir «Copiar i obrir Claude».", tipus: 'error' }); });
+        .then(() => setMissatge({ text: `Enviat. A ${nomXat}, si el text no hi és, enganxa'l (ja està copiat) i envia.`, tipus: 'info' }))
+        .catch((e) => { if (e?.name !== 'AbortError') setMissatge({ text: `No s'ha pogut compartir. Fes servir «Copiar i obrir ${nomXat}».`, tipus: 'error' }); });
     } else {
-      window.open('https://claude.ai/new', '_blank');
-      setMissatge({ text: "Aquest navegador no pot compartir la foto: text copiat; adjunta la foto a Claude a mà.", tipus: 'info' });
+      window.open(urlXat, '_blank');
+      setMissatge({ text: `Aquest navegador no pot compartir la foto: text copiat; adjunta la foto a ${nomXat} a mà.`, tipus: 'info' });
     }
   };
 
@@ -460,32 +462,42 @@ export function NutritionView() {
             {carregant && <button onClick={() => { abortRef.current?.abort(); setCarregant(false); }}>Cancel·lar</button>}
           </div>
         ) : (
+          <>
+          <div className="seg" role="radiogroup" aria-label="Xat on es fa l'anàlisi">
+            {(['claude', 'gemini'] as const).map((a) => (
+              <button key={a} role="radio" aria-checked={config.assistent === a} className={config.assistent === a ? 'mode on' : 'mode'}
+                onClick={() => actConfig({ assistent: a })}>
+                {a === 'claude' ? 'Claude' : 'Gemini'}
+              </button>
+            ))}
+          </div>
           <ol className="passos">
             <li>
               {foto ? (
                 <>
-                  <button className="primary" onClick={enviarAClaude}>Enviar a Claude</button>
-                  <div className="small muted">S'obre el full de compartir: tria Claude. Hi van la foto i el text, i després envies.</div>
-                  <button className="link" onClick={copiarPerClaude}>No surt Claude? Copiar el text i obrir claude.ai</button>
+                  <button className="primary" onClick={enviarAClaude}>Enviar a {nomXat}</button>
+                  <div className="small muted">S'obre el full de compartir: tria {nomXat}. Hi van la foto i el text, i després envies.</div>
+                  <button className="link" onClick={copiarPerClaude}>No surt {nomXat}? Copiar el text i obrir-lo al navegador</button>
                 </>
               ) : (
                 <>
-                  <button className="primary" disabled={!descripcio.trim()} onClick={copiarPerClaude}>Copiar i obrir Claude</button>
-                  <div className="small muted">S'obre claude.ai amb el text copiat: enganxa'l i envia.</div>
+                  <button className="primary" disabled={!descripcio.trim()} onClick={copiarPerClaude}>Copiar i obrir {nomXat}</button>
+                  <div className="small muted">S'obre {nomXat} amb el text copiat: enganxa'l i envia.</div>
                 </>
               )}
             </li>
-            <li>A Claude, toca el botó de copiar de la resposta i torna aquí.</li>
+            <li>A {nomXat}, toca el botó de copiar de la resposta i torna aquí.</li>
             <li>
               <button className="primary" onClick={enganxarICalcular}>Enganxar i calcular</button>
               <details>
                 <summary>Enganxar a mà</summary>
                 <textarea value={respostaXat} onChange={(e) => setRespostaXat(e.target.value)} rows={4}
-                  placeholder="Enganxa aquí la resposta de Claude" aria-label="Resposta de Claude" />
+                  placeholder={`Enganxa aquí la resposta de ${nomXat}`} aria-label="Resposta del xat" />
                 <button disabled={!respostaXat.trim()} onClick={llegirResposta}>Calcular</button>
               </details>
             </li>
           </ol>
+          </>
         )}
         {missatge && <p className={`notice ${missatge.tipus === 'error' ? 'status crit' : ''}`} role="status">{missatge.text}</p>}
       </section>

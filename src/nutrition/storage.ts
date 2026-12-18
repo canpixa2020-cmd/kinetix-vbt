@@ -16,6 +16,8 @@ export interface ConfigNutri {
   strava: StravaConfig;
   /** true = l'usuari registra tots els àpats a l'app, i l'acumulat del dia és fiable. */
   registraTotsElsApats: boolean;
+  /** Xat on es fa l'anàlisi gratuïta (mode sense API). */
+  assistent: 'claude' | 'gemini';
 }
 
 export const PERFIL_PER_DEFECTE: PerfilIBloc = {
@@ -31,6 +33,7 @@ export const CONFIG_PER_DEFECTE: ConfigNutri = {
   model: MODEL_PER_DEFECTE,
   strava: { clientId: '', clientSecret: '' },
   registraTotsElsApats: false,
+  assistent: 'claude',
 };
 
 function llegir<T>(clau: string, perDefecte: T): T {

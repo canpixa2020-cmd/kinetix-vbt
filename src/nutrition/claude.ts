@@ -172,13 +172,22 @@ export function llegirRespostaXat(text: string, ctx: ContextApat): ResultatNutri
   const net = text.replace(/```(?:json)?/gi, '');
   const ini = net.indexOf('{');
   const fi = net.lastIndexOf('}');
-  if (ini < 0 || fi <= ini) throw new ErrorAnalisi("No hi ha cap JSON al text enganxat. Copia la resposta sencera de Claude.");
+  if (ini < 0 || fi <= ini) throw new ErrorAnalisi("No hi ha cap JSON al text enganxat. Copia la resposta sencera del xat.");
+  const tros = net.slice(ini, fi + 1);
   let cru: unknown;
   try {
-    cru = JSON.parse(net.slice(ini, fi + 1));
+    cru = JSON.parse(tros);
   } catch {
+    // Relliscades habituals d'altres xats (p. ex. Gemini): cometes tipogràfiques i comes finals.
+    try {
+      cru = JSON.parse(tros.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1'));
+    } catch {
+      cru = undefined;
+    }
+  }
+  if (cru === undefined) {
     throw new ErrorAnalisi('El JSON enganxat està incomplet o malformat. Torna a copiar la resposta sencera.');
   }
-  if (!esResultatValid(cru)) throw new ErrorAnalisi("La resposta no segueix l'estructura esperada. Demana a Claude que respongui només amb el JSON.");
+  if (!esResultatValid(cru)) throw new ErrorAnalisi("La resposta no segueix l'estructura esperada. Demana al xat que respongui només amb el JSON.");
   return postProcessar(cru as ResultatNutricio, ctx);
 }

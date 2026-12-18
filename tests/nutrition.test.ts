@@ -311,3 +311,11 @@ describe("enllaç d'importació", () => {
     expect(resultatImportat(p, ctx()).totals.proteina_g).toBe(51);
   });
 });
+
+describe('respostes de Gemini', () => {
+  it('accepta comes finals i cometes tipogràfiques fora de les cadenes', () => {
+    const txt = JSON.stringify(cru(), null, 2).replace(/\n(\s*)}/g, ',\n$1}').replace(/"imatge_valida"/, '\u201Cimatge_valida\u201D');
+    expect(() => JSON.parse(txt)).toThrow();
+    expect(llegirRespostaXat('```json\n' + txt + '\n```', ctx()).totals.proteina_g).toBe(51);
+  });
+});
