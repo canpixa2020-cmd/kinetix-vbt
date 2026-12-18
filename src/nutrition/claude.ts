@@ -117,7 +117,7 @@ export function instruccioDescripcio(descripcio: string, ambFoto: boolean): stri
   if (ambFoto) return `Analitza el plat de la foto adjunta. L'usuari hi afegeix aquesta descripció, que té prioritat sobre el que es veu: «${descripcio}».`;
   return (
     `No hi ha foto: l'usuari descriu el que ha menjat: «${descripcio}». ` +
-    'Identifica cada aliment de la descripció; si no diu la quantitat, fes servir una ració habitual i indica-ho a "notes_estimacio". ' +
+    'Identifica cada aliment de la descripció; si no diu la quantitat, fes servir una ració habitual i indica-ho a les notes de l\'aliment. ' +
     'Si es menciona oli, salsa o una cocció amb greix, comptabilitza-ho com a aliment propi. ' +
     'Posa "imatge_valida" a true si la descripció és de menjar. El nivell de confiança màxim és "mitjana" (no hi ha cap verificació visual).'
   );
